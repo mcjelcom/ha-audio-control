@@ -164,7 +164,7 @@ async def _setup(hass: HomeAssistant) -> str:
         for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         if e.domain == "media_player"
     ]
-    return sorted(ids)[0]
+    return min(ids)
 
 
 async def _bass(hass: HomeAssistant, eid: str, level: int) -> None:

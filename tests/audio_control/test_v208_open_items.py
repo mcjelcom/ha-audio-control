@@ -163,11 +163,11 @@ async def _setup(hass: HomeAssistant, name: str) -> tuple[str, object]:
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    eid = sorted(
+    eid = min(
         e.entity_id
         for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         if e.domain == "media_player"
-    )[0]
+    )
     return eid, entry.runtime_data
 
 

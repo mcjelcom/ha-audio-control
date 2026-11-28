@@ -73,7 +73,12 @@ async def async_setup_entry(
         zone_name = zone_names.get(zone_num, f"Zone {zone_num}")
         entities.append(
             AudioControlZone(
-                manager, zone_num, zone_name, source_names, num_sources, profile_name
+                manager,
+                zone_num=zone_num,
+                zone_name=zone_name,
+                source_names=source_names,
+                num_sources=num_sources,
+                profile_name=profile_name,
             )
         )
 
@@ -88,6 +93,7 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
     def __init__(
         self,
         manager: SerialManager,
+        *,
         zone_num: int,
         zone_name: str,
         source_names: dict[int, str],

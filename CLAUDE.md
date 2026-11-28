@@ -41,7 +41,7 @@ make ci      # ruff check + ruff format --check + mypy --strict + pytest
 - HA Core style: `entry.runtime_data`, `has_entity_name`, translation keys for errors,
   `PARALLEL_UPDATES = 0`, `async_migrate_entry` (config entry VERSION 3, uid prefix `ac_`).
 - `usb` is an `after_dependencies`, not a `dependencies` entry.
-- ruff `ALL` (0.15.21), mypy `--strict` (2.2.0). Dev/CI on Python 3.14 (required by the HA 2026.10 harness).
+- ruff `ALL` (0.17.6), mypy `--strict` (2.4.1). Dev/CI on Python 3.14 (required by the HA 2026.10 harness).
 - **Schemas:** import `vol` from `._schema` (probatio on HA 2026.10+, voluptuous before). Don't `import voluptuous` directly — HA no longer depends on it (it currently aliases it to probatio, but don't rely on that).
 - **Service targets:** build `TargetSelection(call.data)` for `async_extract_referenced_entity_ids` (HA 2026.x); fall back to passing the call on older HA.
 

@@ -1,4 +1,4 @@
 # Documentation site: Zensical (successor to MkDocs + Material for MkDocs, same
 # authors), built and published to GitHub Pages by .github/workflows/docs.yml.
 # Pinned: Zensical is on its 0.x line and its interfaces may still change.
-zensical==0.1.0
+zensical==0.1.4

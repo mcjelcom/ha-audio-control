@@ -16,10 +16,10 @@ pytest-asyncio>=0.21
 # resolved to HA 2024.12.5 (the last harness supporting Python 3.12) while the
 # devices ran 2026.x -- that gap hid a real import break. Bump this together
 # with the deploy repo's HA base image.
-pytest-homeassistant-custom-component==0.13.373  # -> homeassistant==2026.10.2 (Python >=3.14)
+pytest-homeassistant-custom-component==0.13.375  # -> homeassistant==2026.10.4 (Python >=3.14)
 pyserial>=3.5
 pyserial-asyncio-fast>=0.11
 pyyaml>=6.0
 types-PyYAML>=6.0
-ruff==0.15.21
-mypy==2.2.0
+ruff==0.17.6
+mypy==2.4.1
