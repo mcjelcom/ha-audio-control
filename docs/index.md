@@ -20,6 +20,7 @@ Home Assistant talks to your amplifier through its **RS-232 control port**, a sm
 - **Control each zone**: power, volume, mute, and source. See [Use your zones](using-zones.md).
 - **Adjust tone and groups**: set bass and treble, turn all zones off, or play one source everywhere. See [Automations and extra controls](services.md).
 - **Use your favorite app**: the [Home Assistant phone app](phone-app.md), [Apple Home, Google Home, or Alexa](smart-home.md), or [Matter](matter.md).
+- **Play music and talk to it**: stream Spotify, YouTube Music, and radio with [Music Assistant](music-assistant.md), and control zones by voice with [Assist and AI assistants](voice-assistants.md).
 - **Name zones and sources**, such as *Kitchen* and *Radio*. See [Names and settings](configuration.md).
 - **Stay in sync**: changes made on the amplifier's keypads appear in Home Assistant.
 - **Start with a ready-made dashboard and automations**. See [Ready-made dashboard](dashboard.md) and [ready-made automations](services.md#ready-made-automations-blueprints).
@@ -38,6 +39,7 @@ Home Assistant talks to your amplifier through its **RS-232 control port**, a sm
 | 🟢 **Google Home** | On/off, volume — source with a [shortcut switch](matter.md#choose-a-source-one-switch-per-favorite) | [Matter](matter.md) — free |
 | 🔵 **Alexa** | On/off, source — volume and mute by voice | [Home Assistant Cloud](smart-home.md#google-home-and-alexa) — paid |
 | ⚪ **SmartThings / Aqara** | On/off, volume | [Matter](matter.md) — free |
+| 🗣️ **Assist** (Home Assistant's voice) | On/off, volume, mute — source with an AI model | [Voice control](voice-assistants.md) — free |
 
 **[See every detail and what we tested →](compatibility.md)**
 

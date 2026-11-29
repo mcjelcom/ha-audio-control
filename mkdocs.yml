@@ -74,6 +74,8 @@ nav:
       - Automations and extra controls: services.md
       - Apple Home, Google Home, and Alexa: smart-home.md
       - Matter (partial): matter.md
+      - Music Assistant: music-assistant.md
+      - Voice control and AI assistants: voice-assistants.md
       - Help and troubleshooting: troubleshooting.md
   - For advanced users:
       - Install with balena (preview): getting-started/install-balena.md

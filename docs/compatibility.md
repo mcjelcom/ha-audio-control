@@ -13,6 +13,8 @@ What each app can do with your zones, and how we checked.
 | 🔵 **Alexa** (Home Assistant Cloud) | ✅ | 🟡 by voice | 🟡 by voice | 🟡 some names |
 | 🔵 **Alexa** (Matter) | 🟡 Music switch | ❌ | ❌ | 🟡 shortcut switch |
 | ⚪ **SmartThings / Aqara** (Matter) | ✅ | ✅ | ❌ | 🟡 |
+| 🗣️ **Assist** (built in) | ✅ | ✅ | ✅ | ❌ |
+| ✨ **Assist with an AI model** (Gemini) | ✅ | ✅ | ✅ | ✅ |
 
 ✅ works · 🟡 works with a catch (see below) · ❌ not available
 
@@ -31,6 +33,8 @@ phone app, and [automations](services.md).
 - **Alexa over Matter:** no Matter speakers, so use a ["Music" switch](matter.md#alexa-add-a-music-switch-per-zone).
 - **Google over Home Assistant Cloud — source:** depends on how Google classifies the device.
 - **SmartThings / Aqara — source:** sources are sent; picking one is untested.
+- **Assist (built in) — source:** it has no command for picking an input; an [AI model](voice-assistants.md) can.
+- **Assist — names:** give each zone a [short alias](voice-assistants.md#step-1-give-your-zones-names-you-can-say) first.
 
 ## How we tested
 
@@ -43,5 +47,8 @@ phone app, and [automations](services.md).
 | 🔵 Alexa (Cloud) | ✅ In the Alexa app; every command checked |
 | 🔵 Alexa (Matter) | 🔬 Matter test controller; no Echo yet |
 | ⚪ SmartThings / Aqara | 🔬 Matter test controller |
+| 🗣️ Assist (built in) | ✅ Typed commands, demo amplifier |
+| ✨ Assist with Gemini | ✅ Typed commands through a Gemini pipeline, demo amplifier |
+| 🎵 Music Assistant | 🟡 Installed and connected; playing music not yet tested |
 
 Tried one we haven't? [Tell us about it](https://github.com/mcjelcom/ha-audio-control/issues).
