@@ -87,6 +87,7 @@ on a HACS install.
 
 | Version | Highlights |
 |---|---|
+| 2.1.0 | **Linked streamers**: tie a Chromecast, AirPlay or any media player to a zone's input. The zone turns on with that input when it plays (optional auto-off), and a combined "*Zone* player" gives Music Assistant and voice assistants one speaker per room |
 | 2.0.14 | The six automation **blueprints** ship with each release (one copy for HACS docs, the balena template and the deploy) — no code changes |
 | 2.0.13 | The dashboard's **Group** button and the group-mode action show their icon (it referenced an icon that doesn't exist, so it was blank) |
 | 2.0.12 | AMC: a missed first reply at start-up no longer leaves the amplifier ignoring every command ("Check the device connection") until a reload — found on a real X86i |

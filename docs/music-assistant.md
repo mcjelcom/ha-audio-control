@@ -18,8 +18,8 @@ amplifier's inputs.
 | Audio Control zone | Turns the room on, picks the input, sets the volume | *Kitchen* on input 3 |
 
 So "play in the kitchen" means two things: Music Assistant plays on the streamer, and
-the *Kitchen* zone turns on with the streamer's input selected. Step 6 automates the
-second part.
+the *Kitchen* zone turns on with the streamer's input selected. Step 6 links the two, so
+that happens on its own.
 
 ## What you need
 
@@ -127,38 +127,42 @@ To pick a streamer from inside the Spotify app:
 2. Choose the streamer and save.
 3. In the Spotify app, tap the **devices** icon. The streamer is in the list.
 
-## Step 6: Turn the zone on when the streamer plays
+## Step 6: Link each streamer to its zone
 
-This automation turns on a zone and selects the streamer's input whenever the
-streamer starts playing. Go to **Settings → Automations and scenes → Create automation →
-Edit in YAML**, paste it, and change the three names to yours:
+In Audio Control's **Configure** form, link each streamer to the zone and input it's
+wired to. See [Link a streamer to a zone](configuration.md#link-a-streamer-to-a-zone).
 
-```yaml
-alias: Kitchen streamer on -> Kitchen zone
-triggers:
-  - trigger: state
-    entity_id: media_player.kitchen_streamer   # your streamer
-    to: playing
-actions:
-  - action: media_player.turn_on
-    target:
-      entity_id: media_player.kitchen          # your zone
-  - action: media_player.select_source
-    target:
-      entity_id: media_player.kitchen          # your zone
-    data:
-      source: Streamer                         # the zone's input name for the streamer
-mode: single
-```
+The zone then turns on and picks the streamer's input when the music starts. Each
+linked zone also gets a combined player, such as **Kitchen player**, that Music
+Assistant and voice assistants can use as one speaker.
 
-!!! tip "Name the input"
-    Rename the amplifier input that the streamer is wired to, for example *Streamer*.
-    See [Names and settings](configuration.md).
+??? note "Audio Control 2.0: use an automation instead"
+    Before 2.1, an automation does the switching. Go to **Settings → Automations and
+    scenes → Create automation → Edit in YAML**, paste this, and change the names to
+    yours:
+
+    ```yaml
+    alias: Kitchen streamer on -> Kitchen zone
+    triggers:
+      - trigger: state
+        entity_id: media_player.kitchen_streamer   # your streamer
+        to: playing
+    actions:
+      - action: media_player.turn_on
+        target:
+          entity_id: media_player.kitchen          # your zone
+      - action: media_player.select_source
+        target:
+          entity_id: media_player.kitchen          # your zone
+        data:
+          source: Streamer                         # the zone's input name for the streamer
+    mode: single
+    ```
 
 ## Step 7: Play music
 
 - **In Music Assistant**, choose a song, album, playlist, or station, then choose the
-  streamer.
+  streamer or its combined player (for example **Kitchen player**).
 - **From Spotify**, pick the streamer with Spotify Connect (step 5).
 - **By voice**, say "Play *artist* on *streamer*." See
   [Voice control and AI assistants](voice-assistants.md).
@@ -170,6 +174,7 @@ mode: single
 | Problem | What to check |
 |---|---|
 | No sound | The zone is on, on the streamer's input, and not muted |
+| The zone doesn't turn on | The streamer is [linked to the zone](configuration.md#link-a-streamer-to-a-zone), and plays for more than 3 seconds |
 | A streamer is missing | Its provider is added (step 4), and it's on the same network |
 | "Setup was not completed within 15 minutes" | Restart Music Assistant and create the account right away |
 | Home Assistant can't sign in | You used the IP address, not `127.0.0.1` (step 2) |

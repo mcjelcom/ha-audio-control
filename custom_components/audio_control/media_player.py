@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from homeassistant.components.media_player import (  # type: ignore[attr-defined]
@@ -13,6 +14,8 @@ from homeassistant.components.media_player import (  # type: ignore[attr-defined
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import AudioControlConfigEntry
@@ -20,14 +23,20 @@ from .const import (
     CONF_NUM_SOURCES,
     CONF_NUM_ZONES,
     CONF_SOURCE_NAMES,
+    CONF_STREAMERS,
     CONF_ZONE_NAMES,
     DOMAIN,
 )
 from .entity import AudioControlEntity
+from .linked_player import AudioControlLinkedPlayer
 from .rs232_protocol import ZoneState
 from .serial_manager import SerialManager
+from .streamer_link import links_from_options
 
 _LOGGER = logging.getLogger(__name__)
+
+# The combined "<zone> player" (2.1.0): ..._zone_<N>_player
+_PLAYER_UID = re.compile(r"_zone_\d+_player$")
 
 # Serial communication is sequential (command_lock); disable parallel platform updates
 PARALLEL_UPDATES = 0
@@ -68,19 +77,69 @@ async def async_setup_entry(
     source_names = {int(k): v for k, v in source_names.items()}
     zone_names = {int(k): v for k, v in zone_names.items()}
 
-    entities = []
+    entities: list[MediaPlayerEntity] = []
+    registry = er.async_get(hass)
+    links = {
+        zone: link
+        for zone, link in links_from_options(
+            dict(entry.options), num_sources, num_zones, source_names
+        ).items()
+        if getattr(registry.async_get(link.entity_id), "platform", None) != DOMAIN
+    }
+    # Unlinking a zone must not leave its "<zone> player" behind as a
+    # permanently unavailable entity.
+    # Keep the player of any zone still linked in the options, even if the link
+    # is invalid right now (e.g. a rename made its input name non-unique):
+    # removing it would lose the user's area, name and entity id.
+    stored = (
+        (entry.options.get(CONF_STREAMERS) or {})
+        if isinstance(entry.options.get(CONF_STREAMERS), dict)
+        else {}
+    )
+    wanted = {f"ac_{entry.entry_id}_zone_{z}_player" for z in links} | {
+        f"ac_{entry.entry_id}_zone_{k}_player" for k in stored
+    }
+    for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if (
+            reg.domain == "media_player"
+            and _PLAYER_UID.search(reg.unique_id)
+            and reg.unique_id not in wanted
+        ):
+            registry.async_remove(reg.entity_id)
+    # ... and its own device (2.1.0: each combined player is a device).
+    devices = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+        player = next(
+            (i for d, i in device.identifiers if d == DOMAIN and i.endswith("_player")),
+            None,
+        )
+        if player is not None and f"ac_{player}" not in wanted:
+            devices.async_remove_device(device.id)
     for zone_num in range(1, num_zones + 1):
         zone_name = zone_names.get(zone_num, f"Zone {zone_num}")
-        entities.append(
-            AudioControlZone(
-                manager,
-                zone_num=zone_num,
-                zone_name=zone_name,
-                source_names=source_names,
-                num_sources=num_sources,
-                profile_name=profile_name,
-            )
+        zone = AudioControlZone(
+            manager,
+            zone_num=zone_num,
+            zone_name=zone_name,
+            source_names=source_names,
+            num_sources=num_sources,
+            profile_name=profile_name,
         )
+        entities.append(zone)
+        link = links.get(zone_num)
+        if link is not None:
+            # One combined "<zone> player" per linked zone: media from the
+            # streamer, power/volume from the amplifier zone.
+            entities.append(
+                AudioControlLinkedPlayer(
+                    manager,
+                    zone=zone,
+                    link=link,
+                    zone_name=zone_name,
+                    source_name=source_names.get(link.source, f"Source {link.source}"),
+                    profile_name=profile_name,
+                )
+            )
 
     async_add_entities(entities)
 

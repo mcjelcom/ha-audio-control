@@ -19,6 +19,7 @@ device that simply lacks the feature.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -93,6 +94,10 @@ SERVICE_GROUP_MODE_ON_SCHEMA = vol.Schema(
 )
 
 
+# A zone entity's unique id ends in _zone_<N> -- and nothing after it.
+_ZONE_UID = re.compile(r"_zone_(\d+)$")
+
+
 def _get_manager_and_zone(
     hass: HomeAssistant, entity_id: str
 ) -> tuple[SerialManager | None, int | None]:
@@ -102,14 +107,12 @@ def _get_manager_and_zone(
     if not entry or not entry.unique_id or not entry.config_entry_id:
         return None, None
 
-    # unique_id format: ac_{entry_id}_zone_{N}
-    if "_zone_" not in entry.unique_id:
+    # unique_id format: ac_{entry_id}_zone_{N}. Strict: the combined
+    # "<zone> player" (..._zone_{N}_player, 2.1.0) is not a zone.
+    match = _ZONE_UID.search(entry.unique_id)
+    if match is None:
         return None, None
-
-    try:
-        zone_num = int(entry.unique_id.rsplit("_zone_", 1)[1])
-    except (ValueError, IndexError):
-        return None, None
+    zone_num = int(match.group(1))
 
     # Get manager from config entry runtime_data
     config_entry = hass.config_entries.async_get_entry(entry.config_entry_id)
@@ -149,7 +152,16 @@ def _resolve_targets(hass: HomeAssistant, call: ServiceCall) -> list[str]:
     ours = []
     for entity_id in candidates:
         entry = registry.async_get(entity_id)
-        if entry and entry.platform == DOMAIN and entry.domain == "media_player":
+        if (
+            entry
+            and entry.platform == DOMAIN
+            and entry.domain == "media_player"
+            and entry.unique_id
+            and _ZONE_UID.search(entry.unique_id)
+        ):
+            # Zones only: an area or `all` target also reaches the combined
+            # "<zone> player" (2.1.0), which is not a zone and would fail with
+            # not_valid_zone after the real zones were commanded.
             ours.append(entity_id)
     # An explicit entity target that is not ours must still reach the handler, so
     # it can raise not_valid_zone rather than being silently dropped.

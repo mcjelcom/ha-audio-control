@@ -14,12 +14,20 @@ from homeassistant.exceptions import (
     ConfigEntryNotReady,
 )
 
-from .const import CONF_DEVICE_PROFILE, CONF_LOGIN_PASSWORD, CONF_LOGIN_USERNAME
+from .const import (
+    CONF_DEVICE_PROFILE,
+    CONF_LOGIN_PASSWORD,
+    CONF_LOGIN_USERNAME,
+    CONF_NUM_SOURCES,
+    CONF_NUM_ZONES,
+    CONF_SOURCE_NAMES,
+)
 from .dashboard_writer import async_write_dashboard
 from .profile_loader import load_all_profiles
 from .rs232_protocol import AuthenticationError, create_engine
 from .serial_manager import SerialManager
 from .services import async_setup_services, async_unload_services
+from .streamer_link import StreamerLinker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -101,6 +109,21 @@ async def async_setup_entry(
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_services(hass)
+
+    # Linked streamers: the zone follows the streamer wired into one of its
+    # inputs (zone on + input when it starts playing; optional auto-off).
+    source_names = {
+        int(k): v for k, v in (entry.options.get(CONF_SOURCE_NAMES) or {}).items()
+    }
+    linker = StreamerLinker(
+        hass,
+        entry,
+        source_names,
+        num_sources=entry.data.get(CONF_NUM_SOURCES, 6),
+        num_zones=min(entry.data.get(CONF_NUM_ZONES, 6), manager.engine.num_zones),
+    )
+    linker.async_start()
+    entry.async_on_unload(linker.async_stop)
 
     # Must come after platform setup -- entities only exist in the registry once
     # the media_player platform has been forwarded. Reading the live registry

@@ -96,9 +96,10 @@ Try these:
 
 ## Play music by voice
 
-With [Music Assistant](music-assistant.md), Assist can find and play music on a
-streamer: "Play *artist* on *streamer*." Music Assistant searches your music services and
-starts the song. Your zone then follows the streamer, with step 6 on that page.
+With [Music Assistant](music-assistant.md), Assist can find and play music: "Play
+*artist* on Kitchen player." Music Assistant searches your music services and starts the
+song. The combined player turns the zone on with the right input first. To set it up, see
+[Link a streamer to a zone](configuration.md#link-a-streamer-to-a-zone).
 
 We haven't tested playing music by voice yet.
 

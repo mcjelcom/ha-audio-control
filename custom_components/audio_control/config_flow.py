@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_PORT
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import selector
 
 from ._schema import vol
 
@@ -29,12 +31,15 @@ from .const import (
     CONF_LOGIN_USERNAME,
     CONF_NUM_SOURCES,
     CONF_NUM_ZONES,
+    CONF_SETUP_STREAMERS,
     CONF_SOURCE_NAMES,
+    CONF_STREAMERS,
     CONF_ZONE_NAMES,
     DEMO_PORT,
     DOMAIN,
 )
 from .profile_loader import load_all_profiles
+from .streamer_link import input_name_is_unique
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -643,6 +648,7 @@ class AudioControlOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Manage options."""
+        errors: dict[str, str] = {}
         if user_input is not None:
             num_sources = self.config_entry.data.get(CONF_NUM_SOURCES, 6)
             num_zones = self.config_entry.data.get(CONF_NUM_ZONES, 6)
@@ -672,7 +678,23 @@ class AudioControlOptionsFlow(config_entries.OptionsFlow):
                 value = user_input.get(key, "").strip()
                 if value:
                     options[key] = value
-            return self.async_create_entry(title="", data=options)
+            # A linked input renamed to a name another input has would make the
+            # link select the wrong one (inputs are picked by name).
+            stored = options.get(CONF_STREAMERS)
+            for link in stored.values() if isinstance(stored, dict) else ():
+                try:
+                    number = int(link.get("source", 0) or 0)
+                except (AttributeError, TypeError, ValueError):
+                    continue  # malformed; the runtime ignores it too
+                if number and not input_name_is_unique(
+                    number, source_names, num_sources
+                ):
+                    errors[f"source_{number}"] = "input_name_not_unique"
+            if not errors:
+                if user_input.get(CONF_SETUP_STREAMERS):
+                    self._pending = options
+                    return await self.async_step_streamers()
+                return self.async_create_entry(title="", data=options)
 
         num_sources = self.config_entry.data.get(CONF_NUM_SOURCES, 6)
         num_zones = self.config_entry.data.get(CONF_NUM_ZONES, 6)
@@ -680,8 +702,14 @@ class AudioControlOptionsFlow(config_entries.OptionsFlow):
         current_zones = self.config_entry.options.get(CONF_ZONE_NAMES, {})
         current_sources = {int(k): v for k, v in current_sources.items()}
         current_zones = {int(k): v for k, v in current_zones.items()}
+        if errors and user_input is not None:  # re-show what was typed
+            for key, value in user_input.items():
+                if key.startswith("source_") and key[7:].isdigit():
+                    current_sources[int(key[7:])] = value
+                elif key.startswith("zone_") and key[5:].isdigit():
+                    current_zones[int(key[5:])] = value
 
-        schema_dict = {}
+        schema_dict: dict[Any, Any] = {}
         for i in range(1, num_zones + 1):
             schema_dict[
                 vol.Optional(f"zone_{i}", default=current_zones.get(i, f"Zone {i}"))
@@ -704,7 +732,115 @@ class AudioControlOptionsFlow(config_entries.OptionsFlow):
             ] = str
             schema_dict[vol.Optional(CONF_LOGIN_PASSWORD, default="")] = str
 
-        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema_dict))
+        # Unticked (the default), the form saves exactly as before.
+        ticked = bool(errors and user_input and user_input.get(CONF_SETUP_STREAMERS))
+        schema_dict[vol.Optional(CONF_SETUP_STREAMERS, default=ticked)] = bool
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(schema_dict),
+            errors=errors,
+        )
+
+    async def async_step_streamers(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Link a streamer (any media player) to each zone and the input it feeds."""
+        options: dict[str, Any] = getattr(self, "_pending", None) or dict(
+            self.config_entry.options
+        )
+        num_zones = self.config_entry.data.get(CONF_NUM_ZONES, 6)
+        num_sources = self.config_entry.data.get(CONF_NUM_SOURCES, 6)
+        names = {int(k): v for k, v in (options.get(CONF_SOURCE_NAMES) or {}).items()}
+        current: dict[str, Any] = options.get(CONF_STREAMERS) or {}
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            registry = er.async_get(self.hass)
+            links: dict[str, dict[str, Any]] = {}
+            for zone in range(1, num_zones + 1):
+                entity_id = user_input.get(f"streamer_{zone}")
+                if not entity_id:
+                    continue
+                entry = registry.async_get(entity_id)
+                if entry is not None and entry.platform == DOMAIN:
+                    # A zone fed by a zone would switch itself in a loop.
+                    errors[f"streamer_{zone}"] = "streamer_is_zone"
+                    continue
+                source = user_input.get(f"streamer_{zone}_input")
+                if not source:
+                    errors[f"streamer_{zone}_input"] = "input_required"
+                    continue
+                if not input_name_is_unique(int(source), names, num_sources):
+                    # Inputs are selected by name; a shared name can pick the
+                    # wrong input. Rename it on the first page.
+                    errors[f"streamer_{zone}_input"] = "input_name_not_unique"
+                    continue
+                links[str(zone)] = {
+                    "entity_id": entity_id,
+                    "source": int(source),
+                    "auto_off_minutes": int(
+                        user_input.get(f"streamer_{zone}_off") or 0
+                    ),
+                }
+            if not errors:
+                options[CONF_STREAMERS] = links
+                return self.async_create_entry(title="", data=options)
+
+        inputs = [
+            selector.SelectOptionDict(value=str(i), label=names.get(i, f"Source {i}"))
+            for i in range(1, num_sources + 1)
+        ]
+        schema_dict: dict[Any, Any] = {}
+        for zone in range(1, num_zones + 1):
+            if user_input is not None:
+                # Re-show what was typed, not what is stored, after an error.
+                link = {
+                    "entity_id": user_input.get(f"streamer_{zone}"),
+                    "source": user_input.get(f"streamer_{zone}_input"),
+                    "auto_off_minutes": user_input.get(f"streamer_{zone}_off") or 0,
+                }
+            else:
+                link = current.get(str(zone)) or {}
+            schema_dict[
+                vol.Optional(
+                    f"streamer_{zone}",
+                    description={"suggested_value": link.get("entity_id")},
+                )
+            ] = selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="media_player")
+            )
+            schema_dict[
+                vol.Optional(
+                    f"streamer_{zone}_input",
+                    description={
+                        "suggested_value": str(link["source"])
+                        if link.get("source")
+                        else None
+                    },
+                )
+            ] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=inputs, mode=selector.SelectSelectorMode.DROPDOWN
+                )
+            )
+            schema_dict[
+                vol.Optional(
+                    f"streamer_{zone}_off",
+                    default=int(link.get("auto_off_minutes") or 0),
+                )
+            ] = selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=240,
+                    step=1,
+                    unit_of_measurement="min",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            )
+        return self.async_show_form(
+            step_id="streamers", data_schema=vol.Schema(schema_dict), errors=errors
+        )
 
     async def _async_profile_requires_login(self) -> bool:
         """Whether this entry's profile declares a json.login block.
