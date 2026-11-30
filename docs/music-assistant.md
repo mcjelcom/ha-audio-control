@@ -33,7 +33,8 @@ that happens on its own.
   [Music Assistant's music provider list](https://www.music-assistant.io/music-providers/)
   for what each service needs (for example, a paid Spotify plan).
 - **Memory:** Music Assistant used about 200 MB on a Raspberry Pi 4. Use a Pi with at
-  least 2 GB of memory.
+  least 2 GB of memory. A Raspberry Pi 3 (1 GB) runs it, but it fills the memory and
+  uses about 250 MB of swap, so keep it for testing.
 
 !!! note "Amazon Music"
     Music Assistant doesn't play Amazon Music. Play it from the Amazon Music app on an
