@@ -10,7 +10,7 @@ on:
 
 jobs:
   next-ha:
-    # The newest Home Assistant, betas included, against the released code. HA
+    # The newest Home Assistant, betas included, against main. HA
     # 2026.12 removed a constant 2.1.0 used and the integration stopped loading
     # for everyone who updated; a beta runs about a week before each release.
     name: Newest Home Assistant (beta)
@@ -24,7 +24,10 @@ jobs:
       - name: Install the newest Home Assistant and its harness
         run: |
           grep -vE "^(homeassistant|pytest-homeassistant)" requirements-dev.txt > /tmp/req.txt
-          pip install --pre "pytest-homeassistant[bluetooth]"
+          # Newest version, betas included -- but no pre-releases of anything else.
+          ver=$(pip index versions --pre pytest-homeassistant | sed -n '1s/.*(\(.*\)).*/\1/p')
+          test -n "$ver"; echo "Home Assistant $ver"
+          pip install "pytest-homeassistant[bluetooth]==$ver"
           pip install -r /tmp/req.txt
           pip list | grep -i homeassistant
       - name: pytest
@@ -32,6 +35,7 @@ jobs:
 
   quality:
     name: Lint, type-check, test
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +72,7 @@ jobs:
 
   hassfest:
     name: Hassfest
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,6 +83,7 @@ jobs:
 
   hacs:
     name: HACS validation
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
