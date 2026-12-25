@@ -17,7 +17,7 @@ This guide shows how to add support for a new RS232 audio device. Most devices c
 4. Try it first with the connection set to `demo`, then switch to the real port
    via **Reconfigure**.
 
-Do **not** edit the bundled `profiles/` folder on an installed copy: HACS
+Do **not** edit the bundled `profiles/` folder on an installed copy: the Marketplace
 replaces it on every update.
 
 **Contributing a profile to the bundle:** add the file to

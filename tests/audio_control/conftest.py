@@ -2,11 +2,39 @@
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from rs232_protocol import ProtocolEngine
 from rs232_protocol.connection import AsyncSerialConnection
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+@pytest.fixture(autouse=True)
+def _no_deprecated_ha_usage(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
+    """Fail any test in which Home Assistant reports deprecated usage by us.
+
+    HA logs these for months before the removal that breaks loading. Unnoticed,
+    one such removal (MediaPlayerState.STANDBY, HA 2026.12) stopped 2.1.0 from
+    loading at all.
+    """
+    yield
+    reports = [
+        r.getMessage()
+        for phase in ("setup", "call")
+        for r in caplog.get_records(phase)
+        if r.levelno >= logging.WARNING
+        and "audio_control" in r.getMessage()
+        and (
+            "Detected that custom integration" in r.getMessage()
+            or "deprecated" in r.getMessage()
+        )
+    ]
+    assert not reports, reports[0]
+
 
 # ─── Sample Profiles ────────────────────────────────────────────────────────
 

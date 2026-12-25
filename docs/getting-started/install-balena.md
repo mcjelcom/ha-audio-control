@@ -4,7 +4,7 @@
 Raspberry Pi at home, [Home Assistant OS](install-home-assistant.md) is simpler.*
 
 You get Home Assistant **with Audio Control and its dashboard already installed**, managed
-from the [balenaCloud](https://www.balena.io/cloud) dashboard. You skip the HACS steps.
+from the [balenaCloud](https://www.balena.io/cloud) dashboard. You skip the Marketplace step.
 
 ![Installing with balena](../assets/diagrams/install-balena.svg)
 
@@ -85,8 +85,9 @@ New [template releases](https://github.com/mcjelcom/haac-balena/releases) update
 Assistant and Audio Control together. To update, deploy the new release to your fleet
 with the **Deploy with balena** button or `balena push`.
 
-!!! warning "Don't install Audio Control from HACS on a balena device"
-    The built-in copy replaces it at every start. HACS is fine for other integrations.
+!!! warning "Don't install Audio Control from the Marketplace on a balena device"
+    The built-in copy replaces it at every start. The Marketplace is fine for other
+    integrations.
 
 ## Good to know
 

@@ -1,14 +1,16 @@
-# 3. Install HACS
+# Install with HACS (Home Assistant 2026.10 and older)
 
-*Already have HACS in your Home Assistant sidebar? Skip to
-[4. Install Audio Control](install-audio-control.md).*
+!!! tip "On Home Assistant 2026.11 or later, skip this page"
+    HACS is now built in as the **Marketplace**. See
+    [Install Audio Control](install-audio-control.md). If you used HACS before, everything
+    you installed with it stays installed and keeps getting updates.
 
 **HACS** is a free "app store" for things the Home Assistant community makes, including
-Audio Control.
+Audio Control. It needs a free [GitHub account](https://github.com/signup).
 
-Follow the illustrated HACS guide:
+## Install HACS
 
-**➜ [HACS installation guide](https://hacs.xyz/docs/use/)**
+Follow the illustrated [HACS installation guide](https://hacs.xyz/docs/use/).
 
 In short:
 
@@ -25,10 +27,13 @@ In short:
 
 **HACS** now appears in the Home Assistant sidebar.
 
-!!! info "Is this safe?"
-    HACS reads only public projects from GitHub. Audio Control never connects to the
-    internet. It talks only to your amplifier.
+## Download Audio Control
+
+1. Click **HACS** in the Home Assistant sidebar.
+2. Search for **Audio Control** and open it.
+3. Click **Download**, then **Download** again to confirm.
+4. **Restart** Home Assistant: **Settings → System → ⏻ (top right) → Restart Home Assistant**.
 
 ---
 
-**Next:** [4. Install Audio Control](install-audio-control.md)
+**Next:** [Add your amplifier](install-audio-control.md#add-your-amplifier)

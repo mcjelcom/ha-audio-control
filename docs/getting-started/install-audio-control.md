@@ -1,19 +1,33 @@
-# 4. Install Audio Control
+# 3. Install Audio Control
 
 ![Installing and adding Audio Control](../assets/diagrams/install-audio-control.svg)
 
-## Download it from HACS
+## Install it from the Marketplace
 
-1. Click **HACS** in the Home Assistant sidebar.
+The **Marketplace** is Home Assistant's built-in store for community projects. It needs
+no setup and no extra account.
+
+1. Go to **Settings → Marketplace**. The first time, read the warning and accept it.
 2. Search for **Audio Control** and open it.
-3. Click **Download**, then **Download** again to confirm.
-4. **Restart** Home Assistant: **Settings → System → ⏻ (top right) → Restart Home Assistant**.
+3. Click **Install**, then **Install** again to confirm.
+4. If Home Assistant asks for a restart, go to **Settings → System → Repairs** and
+   restart it from there.
 
 To jump straight there, click this button:
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mcjelcom&repository=ha-audio-control&category=integration)
+[![Open in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=mcjelcom&repository=ha-audio-control&category=integration)
+
+!!! note "No Marketplace in your settings?"
+    It arrived in Home Assistant 2026.11. Update Home Assistant, or
+    [use HACS on older versions](install-hacs.md).
+
+!!! info "Is this safe?"
+    Nobody at Home Assistant reviews community projects, so it shows a warning for all of
+    them. Audio Control never connects to the internet. It talks only to your amplifier.
 
 ## Add your amplifier
+
+If the setup form is already open, skip to step 3.
 
 1. Go to **Settings**, then **Devices & services**.
 
@@ -56,5 +70,5 @@ Nothing listed? See [The adapter isn't listed](../troubleshooting.md#the-adapter
 
 ## Updates
 
-When a new version comes out, HACS shows an **update** for Audio Control. Click
+When a new version comes out, it appears with your other updates in **Settings**. Click
 **Update**, then restart Home Assistant.

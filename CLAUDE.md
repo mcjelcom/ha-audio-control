@@ -41,7 +41,7 @@ make ci      # ruff check + ruff format --check + mypy --strict + pytest
 - HA Core style: `entry.runtime_data`, `has_entity_name`, translation keys for errors,
   `PARALLEL_UPDATES = 0`, `async_migrate_entry` (config entry VERSION 3, uid prefix `ac_`).
 - `usb` is an `after_dependencies`, not a `dependencies` entry.
-- ruff `ALL` (0.17.6), mypy `--strict` (2.4.1). Dev/CI on Python 3.14 (required by the HA 2026.10 harness).
+- ruff `ALL` (0.17.8), mypy `--strict` (2.5.0). Dev/CI on Python 3.14 (required by current HA).
 - **Schemas:** import `vol` from `._schema` (probatio on HA 2026.10+, voluptuous before). Don't `import voluptuous` directly — HA no longer depends on it (it currently aliases it to probatio, but don't rely on that).
 - **Service targets:** build `TargetSelection(call.data)` for `async_extract_referenced_entity_ids` (HA 2026.x); fall back to passing the call on older HA.
 
@@ -92,8 +92,15 @@ cancel it (Escape) — check no flow is left in progress.
   reflected keypad changes.
 - **A tag can lag the fix** — v2.0.0 shipped without the `helpers.target` import fix.
   Verify the tag's content, not just `main`.
-- **Pin the test harness to the HA the devices run.** `pytest-homeassistant-custom-component`
-  pins HA itself; unpinned on Python 3.12 it resolved to HA 2024.12.5 while devices ran
+- **HA removes constants; a plain import-time reference then stops the WHOLE integration
+  loading.** 2.1.0 used `MediaPlayerState.STANDBY` (removed in HA 2026.12) and
+  `SEARCH_MEDIA` (added in 2025.5): broken on both ends for 3 weeks, reported by a user.
+  Guards: conftest fails any test where HA reports deprecated usage by us; the `next-ha`
+  CI job runs daily on the newest HA including betas. Watch GitHub issues.
+- **Harness = the official `pytest-homeassistant[bluetooth]`, same version as HA** (the old
+  `pytest-homeassistant-custom-component` died at HA 2026.10.4). The extra is required.
+- **Pin the test harness to the HA the devices run.** The old harness
+  pinned HA itself; unpinned on Python 3.12 it resolved to HA 2024.12.5 while devices ran
   2026.x. Moving to the 2026.10.2 harness exposed a live bug (tone services raised
   `'ServiceCall' object has no attribute 'has_any_target'`) and the voluptuous → probatio
   move (HA aliases voluptuous, so that one was a precaution, not a break). Bump it together with the deploy repo's HA base image.

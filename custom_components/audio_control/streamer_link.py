@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.media_player import (  # type: ignore[attr-defined]
+from homeassistant.components.media_player import (
     ATTR_INPUT_SOURCE,
     MediaPlayerEntityFeature,
     MediaPlayerState,
@@ -69,7 +69,7 @@ _STOPPED = {
     MediaPlayerState.IDLE,
     MediaPlayerState.PAUSED,
     MediaPlayerState.OFF,
-    MediaPlayerState.STANDBY,
+    "standby",  # MediaPlayerState.STANDBY, removed from newer Home Assistant
 }
 
 

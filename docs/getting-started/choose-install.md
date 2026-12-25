@@ -6,7 +6,7 @@ You can put Home Assistant and Audio Control on your Raspberry Pi in two ways.
 | | 🏠 **Home Assistant OS** (recommended) | ☁️ **balena** (preview) |
 |---|---|---|
 | **Best for** | One home, one Raspberry Pi | Several Pis, or Pis far away |
-| **Setting up** | Memory card → HACS → Audio Control | One click, then the memory card |
+| **Setting up** | Memory card → Marketplace → Audio Control | One click, then the memory card |
 | **Updates** | One click in Home Assistant | Deploy a new release in balena |
 | **Extra apps** (backups, file editor…) | ✅ Yes | ❌ No |
 | **Remote management** | Through Home Assistant | ✅ balena dashboard: logs, restart, terminal |

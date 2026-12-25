@@ -11,15 +11,16 @@
 # PLR0917) and failed CI on a commit that was green locally.
 pytest>=7.0
 pytest-asyncio>=0.21
-# The test harness pins Home Assistant itself, so it is PINNED to the release
-# that bundles the HA version the devices run. Left as `>=0.13` it silently
-# resolved to HA 2024.12.5 (the last harness supporting Python 3.12) while the
-# devices ran 2026.x -- that gap hid a real import break. Bump this together
-# with the deploy repo's HA base image.
-pytest-homeassistant-custom-component==0.13.375  # -> homeassistant==2026.10.4 (Python >=3.14)
+# Home Assistant and its official test harness (same version number), PINNED to
+# the HA the devices run; bump both with the deploy repo's HA base image. Unpinned
+# it once resolved to HA 2024.12.5 while devices ran 2026.x, hiding an import break.
+# The bluetooth extra carries HA's exact pins: without it uv picks a newer
+# habluetooth than the harness's autouse fixture can patch, and EVERY test errors.
+homeassistant==2026.12.3
+pytest-homeassistant[bluetooth]==2026.12.3  # official harness; same version as HA (Python >=3.14)
 pyserial>=3.5
 pyserial-asyncio-fast>=0.11
 pyyaml>=6.0
 types-PyYAML>=6.0
-ruff==0.17.6
-mypy==2.4.1
+ruff==0.17.8
+mypy==2.5.0

@@ -16,8 +16,8 @@ per-device Python: a new device is a YAML file.
 
 | | |
 |---|---|
-| **New here?** | **[Quickstart — five steps with pictures](https://haac.mcjel.com/quickstart/)** |
-| **Step by step** | [What you need](https://haac.mcjel.com/getting-started/prerequisites/) → [Install Home Assistant](https://haac.mcjel.com/getting-started/install-home-assistant/) → [Install HACS](https://haac.mcjel.com/getting-started/install-hacs/) → [Install Audio Control](https://haac.mcjel.com/getting-started/install-audio-control/) |
+| **New here?** | **[Quickstart — four steps with pictures](https://haac.mcjel.com/quickstart/)** |
+| **Step by step** | [What you need](https://haac.mcjel.com/getting-started/prerequisites/) → [Install Home Assistant](https://haac.mcjel.com/getting-started/install-home-assistant/) → [Install Audio Control](https://haac.mcjel.com/getting-started/install-audio-control/) |
 | **Remote / several Pis** | [Choose how to install](https://haac.mcjel.com/getting-started/choose-install/) · [Install with balena (preview)](https://haac.mcjel.com/getting-started/install-balena/) — template: [mcjelcom/haac-balena](https://github.com/mcjelcom/haac-balena) |
 | **Example** | [AMC X86i, from cable to dashboard](https://haac.mcjel.com/examples/amc-x86i/) |
 | **Everyday use** | [Using your zones](https://haac.mcjel.com/using-zones/) · [Phone app](https://haac.mcjel.com/phone-app/) · [Ready-made dashboard](https://haac.mcjel.com/dashboard/) · [Names and settings](https://haac.mcjel.com/configuration/) · [Automations and extra controls](https://haac.mcjel.com/services/) · [Apple Home, Google Home, and Alexa](https://haac.mcjel.com/smart-home/) · [Matter](https://haac.mcjel.com/matter/) · [Help and troubleshooting](https://haac.mcjel.com/troubleshooting/) |
@@ -25,13 +25,13 @@ per-device Python: a new device is a YAML file.
 
 ## Quick install
 
-Audio Control is in the **HACS default store**:
+Audio Control is in Home Assistant's **Marketplace** (built in since 2026.11):
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mcjelcom&repository=ha-audio-control&category=integration)
+[![Open in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=mcjelcom&repository=ha-audio-control&category=integration)
 
-HACS → search **Audio Control** → **Download** → restart → Settings → Devices &
-services → **Add integration** → *Audio Control*. New to HACS? Follow
-[Getting started](https://haac.mcjel.com/getting-started/prerequisites/).
+Settings → **Marketplace** → search **Audio Control** → **Install** → add your amplifier.
+On Home Assistant 2026.10 or older, [use HACS](https://haac.mcjel.com/getting-started/install-hacs/).
+New to Home Assistant? Follow [Getting started](https://haac.mcjel.com/getting-started/prerequisites/).
 
 ## Supported hardware
 
@@ -53,7 +53,7 @@ make setup   # uv venv --python 3.12 + dev deps
 make ci      # ruff (ALL rules) + ruff format + mypy --strict + pytest
 ```
 
-1062 tests, run against Home Assistant 2026.10.4. `ruff` runs with `select = ["ALL"]`, and `mypy --strict` covers the
+1149 tests, run against Home Assistant 2026.12.3. `ruff` runs with `select = ["ALL"]`, and `mypy --strict` covers the
 whole integration including the vendored protocol library.
 
 The docs site is built from `docs/` with [Zensical](https://zensical.org) (`pip install -r
@@ -87,6 +87,7 @@ on a HACS install.
 
 | Version | Highlights |
 |---|---|
+| 2.1.1 | **Fixes 2.1.0 not loading** on Home Assistant 2026.12 and later, and on 2024.12 to 2025.4. Bass and treble work again on 2025.8 to 2025.12. The minimum version is now stated correctly: 2024.12 |
 | 2.1.0 | **Linked streamers**: tie a Chromecast, AirPlay or any media player to a zone's input. The zone turns on with that input when it plays (optional auto-off), and a combined "*Zone* player" gives Music Assistant and voice assistants one speaker per room |
 | 2.0.14 | The six automation **blueprints** ship with each release (one copy for HACS docs, the balena template and the deploy) — no code changes |
 | 2.0.13 | The dashboard's **Group** button and the group-mode action show their icon (it referenced an icon that doesn't exist, so it was blank) |

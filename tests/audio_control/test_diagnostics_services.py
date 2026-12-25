@@ -1,6 +1,6 @@
 """Tests for diagnostics, binary_sensor, and services platforms.
 
-Uses real HA fixtures via pytest-homeassistant-custom-component.
+Uses real HA fixtures via pytest-homeassistant.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from homeassistant.components.binary_sensor import DOMAIN as BS_DOMAIN
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 DOMAIN = "audio_control"
 

@@ -31,7 +31,7 @@ import pytest
 import rs232_protocol.connection as conn_mod
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from rs232_protocol import create_engine
 from rs232_protocol.connection import AsyncSerialConnection
 

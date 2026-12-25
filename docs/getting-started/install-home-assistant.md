@@ -1,6 +1,6 @@
 # 2. Install Home Assistant
 
-*Already have Home Assistant? Skip to [3. Install HACS](install-hacs.md).*
+*Already have Home Assistant? Skip to [3. Install Audio Control](install-audio-control.md).*
 
 Follow Home Assistant's illustrated guide exactly:
 
@@ -26,4 +26,4 @@ When you see the Home Assistant dashboard, go to the next step.
 
 ---
 
-**Next:** [3. Install HACS](install-hacs.md)
+**Next:** [3. Install Audio Control](install-audio-control.md)

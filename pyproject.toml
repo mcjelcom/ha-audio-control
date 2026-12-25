@@ -19,12 +19,12 @@ test = [
 dev = [
     "pytest>=7.0",
     "pytest-asyncio>=0.21",
-    "pytest-homeassistant-custom-component>=0.13",
+    "pytest-homeassistant[bluetooth]>=2026.12",
     "pyserial>=3.5",
     "pyserial-asyncio-fast>=0.11",
     "pyyaml>=6.0",
-    "ruff==0.17.6",
-    "mypy==2.4.1",
+    "ruff==0.17.8",
+    "mypy==2.5.0",
     # mypy --strict needs the stubs; present in my local venv but never
     # declared, so CI hit "Library stubs not installed for yaml".
     "types-PyYAML>=6.0",
@@ -33,6 +33,9 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# pytest-homeassistant installs HA's httpx alias; respx must not import first.
+addopts = "-p no:respx"
 pythonpath = [
     # The protocol library is vendored inside the integration, so tests import
     # it as `audio_control.rs232_protocol` -- or directly as `rs232_protocol`

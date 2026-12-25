@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from rs232_protocol.profile_loader import load_builtin_profiles
 
 from custom_components.audio_control.config_flow import (

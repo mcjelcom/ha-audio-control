@@ -54,11 +54,6 @@ It needs an **RS232** port (usually 9 pins, on the back) and must be in
     Serial cables reach about 15 m (50 ft). Beyond that, put a small network adapter
     by the amplifier. See [Network connections](../reference/network-transport.md).
 
-## A GitHub account
-
-HACS (step 3) needs a free [GitHub account](https://github.com/signup). Create one now
-if needed.
-
 ---
 
 **Next:** [2. Install Home Assistant](install-home-assistant.md). To manage the Pi

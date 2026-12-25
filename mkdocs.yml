@@ -63,8 +63,7 @@ nav:
       - 1. What you need: getting-started/prerequisites.md
       - Choose how to install: getting-started/choose-install.md
       - 2. Install Home Assistant: getting-started/install-home-assistant.md
-      - 3. Install HACS: getting-started/install-hacs.md
-      - 4. Install Audio Control: getting-started/install-audio-control.md
+      - 3. Install Audio Control: getting-started/install-audio-control.md
   - "Example: AMC X86i": examples/amc-x86i.md
   - Everyday use:
       - Using your zones: using-zones.md
@@ -80,6 +79,7 @@ nav:
   - For advanced users:
       - Install with balena (preview): getting-started/install-balena.md
       - Docker / Container installs: advanced/docker.md
+      - HACS (Home Assistant 2026.10 and older): getting-started/install-hacs.md
       - Network connections: reference/network-transport.md
       - Adding a new device: reference/adding-a-device.md
       - Protocol types: reference/protocol-types.md

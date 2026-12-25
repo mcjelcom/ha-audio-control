@@ -42,6 +42,6 @@ Notes:
   single `devices:` mapping.
 - Home Assistant has deprecated the *Core* and *Supervised* installation methods; use
   Home Assistant OS or Container.
-- HACS on Container: run the HACS download command inside the container
-  (`docker exec -it homeassistant bash`), as the [HACS guide](https://hacs.xyz/docs/use/)
-  describes.
+- The Marketplace works on Container too. Before Home Assistant 2026.11, run the HACS
+  download command inside the container (`docker exec -it homeassistant bash`), as the
+  [HACS guide](https://hacs.xyz/docs/use/) describes.

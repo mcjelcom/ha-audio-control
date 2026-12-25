@@ -3,9 +3,8 @@
 start
 :**1** Connect the hardware;
 :**2** Install Home Assistant;
-:**3** Install HACS;
-:**4** Install Audio Control;
-:**5** Add your amplifier;
+:**3** Install Audio Control;
+:**4** Add your amplifier;
 :🔊 Control every zone;
 stop
 @enduml

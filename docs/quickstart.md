@@ -1,6 +1,6 @@
 # Quickstart
 
-Set up Audio Control in five steps, each linked to a detailed guide.
+Set up Audio Control in four steps, each linked to a detailed guide.
 
 !!! abstract "You'll need"
     - Your amplifier, such as an **AMC X86i**
@@ -8,7 +8,7 @@ Set up Audio Control in five steps, each linked to a detailed guide.
     - A **USB-to-RS232 adapter** and a **serial cable** (DB9)
     - About **1 hour**
 
-![The five steps](assets/diagrams/quickstart-steps.svg)
+![The four steps](assets/diagrams/quickstart-steps.svg)
 
 ## Step 1 — Connect the hardware
 
@@ -26,20 +26,13 @@ Install **Home Assistant OS** on the Raspberry Pi and open it in your browser.
 *To manage the Pi remotely instead, see
 [Choose how to install](getting-started/choose-install.md).*
 
-## Step 3 — Install HACS
+## Step 3 — Install Audio Control
 
-HACS is a free community "app store" that provides Audio Control.
-
-[Install HACS →](getting-started/install-hacs.md)
-
-## Step 4 — Install Audio Control
-
-In **HACS**, search for **Audio Control**, click **Download**, and **restart** Home
-Assistant.
+Go to **Settings → Marketplace**, search for **Audio Control**, and click **Install**.
 
 [Install Audio Control →](getting-started/install-audio-control.md)
 
-## Step 5 — Add your amplifier
+## Step 4 — Add your amplifier
 
 1. Go to **Settings → Devices & services → Add integration**.
 2. Search for **Audio Control** and click it.

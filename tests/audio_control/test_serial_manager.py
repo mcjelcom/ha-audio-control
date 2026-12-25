@@ -5,7 +5,7 @@ HA-specific listener semantics (zone-filtered, no-arg callbacks), we test
 those semantics here using the library directly.
 
 The full HA integration test (with homeassistant.config_entries, entity setup,
-etc.) requires pytest-homeassistant-custom-component and runs in the Docker
+etc.) requires pytest-homeassistant and runs in the Docker
 container — not locally.
 """
 

@@ -46,8 +46,14 @@ try:
     # 'has_any_target'", so set_bass / set_treble failed on every invocation.
     # HA core builds it the same way: TargetSelection(service_call.data).
     from homeassistant.helpers.target import TargetSelection
-except ImportError:  # pragma: no cover - older HA accepts the call directly
-    TargetSelection = None  # type: ignore[assignment,misc]
+except ImportError:  # pragma: no cover - depends on HA version
+    try:
+        # HA 2025.8 .. 2025.12: the same class under its first name.
+        from homeassistant.helpers.target import (  # type: ignore[attr-defined,no-redef]
+            TargetSelectorData as TargetSelection,
+        )
+    except ImportError:  # HA before 2025.8 accepts the call directly
+        TargetSelection = None  # type: ignore[assignment,misc]
 
 from .const import DOMAIN
 from .serial_manager import SerialManager

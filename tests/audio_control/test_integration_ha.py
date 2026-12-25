@@ -1,4 +1,4 @@
-"""Integration tests using pytest-homeassistant-custom-component.
+"""Integration tests using pytest-homeassistant.
 
 These tests exercise the full HA lifecycle: config entry setup, entity creation,
 state updates, and unload. They use real HA fixtures (hass, MockConfigEntry).
@@ -18,7 +18,7 @@ from homeassistant.const import (
     SERVICE_VOLUME_SET,
 )
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 DOMAIN = "audio_control"
 

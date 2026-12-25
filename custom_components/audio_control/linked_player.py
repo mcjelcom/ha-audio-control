@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.media_player import (  # type: ignore[attr-defined]
+from homeassistant.components.media_player import (
     BrowseMedia,
     MediaPlayerDeviceClass,
     MediaPlayerEntity,
@@ -65,12 +65,13 @@ STREAMER_FEATURES = (
     | MediaPlayerEntityFeature.SEEK
     | MediaPlayerEntityFeature.PLAY_MEDIA
     | MediaPlayerEntityFeature.BROWSE_MEDIA
-    | MediaPlayerEntityFeature.SEARCH_MEDIA
     | MediaPlayerEntityFeature.SHUFFLE_SET
     | MediaPlayerEntityFeature.REPEAT_SET
     | MediaPlayerEntityFeature.CLEAR_PLAYLIST
     | MediaPlayerEntityFeature.MEDIA_ENQUEUE
     | MediaPlayerEntityFeature.MEDIA_ANNOUNCE
+    # Added in Home Assistant 2025.5; a plain reference breaks loading before it.
+    | getattr(MediaPlayerEntityFeature, "SEARCH_MEDIA", MediaPlayerEntityFeature(0))
 )
 
 # Streamer states the combined player passes through while the room hears it.
@@ -113,14 +114,9 @@ class AudioControlLinkedPlayer(AudioControlEntity, MediaPlayerEntity):
     @property
     def device_info(self) -> DeviceInfo:
         """Its own device, attached to the amplifier."""
-        info = DeviceInfo(
-            identifiers={
-                (DOMAIN, f"{self._manager.entry_id}_zone_{self._link.zone}_player")
-            },
-            name=f"{self._zone_name} player",
-            manufacturer="Audio Control",
-            model="Linked streamer",
-        )
+        # Build it in one call: DeviceInfo is a dict before HA 2026.12 and a
+        # dataclass after, where setting keys is deprecated.
+        parent_field: dict[str, Any] = {}
         amp = (DOMAIN, self._manager.entry_id)
         if _VIA_DEVICE_ID:  # HA 2026.10+: the parent's registry id
             registry = dr.async_get(self.hass)
@@ -128,10 +124,18 @@ class AudioControlLinkedPlayer(AudioControlEntity, MediaPlayerEntity):
                 amp, self._manager.entry_id
             )
             if parent is not None:
-                info["via_device_id"] = parent.id
+                parent_field["via_device_id"] = parent.id
         else:  # pragma: no cover - older HA: the parent's identifier
-            info["via_device"] = amp  # type: ignore[typeddict-unknown-key]
-        return info
+            parent_field["via_device"] = amp
+        return DeviceInfo(
+            identifiers={
+                (DOMAIN, f"{self._manager.entry_id}_zone_{self._link.zone}_player")
+            },
+            name=f"{self._zone_name} player",
+            manufacturer="Audio Control",
+            model="Linked streamer",
+            **parent_field,
+        )
 
     # -- helpers ---------------------------------------------------------------
 

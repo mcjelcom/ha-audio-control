@@ -9,7 +9,7 @@ try:
     # the package (still importable there, but not a public name).
     from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
 except ImportError:  # pragma: no cover - older HA
-    from homeassistant.components.binary_sensor import (  # type: ignore[attr-defined]
+    from homeassistant.components.binary_sensor import (
         BinarySensorDeviceClass,
     )
 
