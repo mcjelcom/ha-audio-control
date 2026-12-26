@@ -9,6 +9,14 @@
           "port": "Connection (serial port, socket://host:port, or 'demo')"
         }
       },
+      "http_host": {
+        "title": "RTI read-only HTTP connection",
+        "description": "Enter the amplifier's IP address or hostname.",
+        "data": {
+          "host": "Host",
+          "port": "HTTP port"
+        }
+      },
       "custom_basic": {
         "title": "Custom Device - Basic Info",
         "description": "Name your device and configure zones, sources, and serial speed.",
@@ -74,6 +82,7 @@
     },
     "error": {
       "cannot_connect": "Cannot connect to device. Check connection.",
+      "invalid_host": "Enter a valid IP address or hostname.",
       "invalid_profile": "Selected device profile could not be loaded.",
       "invalid_regex": "Invalid regular expression. Check for unmatched brackets or parentheses, and that each named group appears only once.",
       "credentials_required": "Enter a username or a password. Submitting both blank would retry the credentials that just failed."

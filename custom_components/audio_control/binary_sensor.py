@@ -19,6 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import AudioControlConfigEntry
 from .entity import AudioControlEntity
+from .rti_http import RtiHttpCoordinator, RtiHttpEntity
 from .serial_manager import SerialManager
 
 # Connection state is read-only; no parallel update concern but be explicit
@@ -31,27 +32,38 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up connection status binary sensor."""
-    manager: SerialManager = entry.runtime_data
+    manager = entry.runtime_data
+    if isinstance(manager, RtiHttpCoordinator):
+        async_add_entities([RtiHttpConnectionSensor(manager)])
+        return
     profile_name = entry.title.removesuffix(" (Demo)")
 
     async_add_entities([AudioControlConnectionSensor(manager, profile_name)])
 
 
-class AudioControlConnectionSensor(AudioControlEntity, BinarySensorEntity):
+class AudioControlConnectivity(BinarySensorEntity):
+    """An always-available diagnostic reporting a transport's reachability."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Connection"
+
+    @property
+    def available(self) -> bool:
+        return True
+
+
+class AudioControlConnectionSensor(AudioControlEntity, AudioControlConnectivity):
     """Binary sensor showing device connection status.
 
     ON = connected, OFF = disconnected.
     Provides history graph of connection stability.
     """
 
-    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
     def __init__(self, manager: SerialManager, profile_name: str) -> None:
         """Initialize connection sensor."""
         super().__init__(manager, profile_name)
         self._attr_unique_id = f"ac_{manager.entry_id}_connection"
-        self._attr_name = "Connection"
         self._legacy_object_id = "Connection"
 
     @property
@@ -93,3 +105,26 @@ class AudioControlConnectionSensor(AudioControlEntity, BinarySensorEntity):
             "serial_port": "demo" if self._manager.demo_mode else "(configured)",
             "demo_mode": self._manager.demo_mode,
         }
+
+
+class RtiHttpConnectionSensor(RtiHttpEntity, AudioControlConnectivity):
+    """Report HTTP availability even before the first successful snapshot."""
+
+    def __init__(self, coordinator: RtiHttpCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"ac_{coordinator.entry_id}_connection"
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.connected
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def extra_state_attributes(self) -> dict[str, dict[int, str]]:
+        if not self.coordinator.connected:
+            return {}
+        snapshot = self.coordinator.data
+        return {"sources": snapshot.sources, "presets": snapshot.presets}
