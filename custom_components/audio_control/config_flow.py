@@ -5,11 +5,14 @@ from __future__ import annotations
 import glob
 import logging
 import re
+from ipaddress import ip_address
 from typing import TYPE_CHECKING, Any
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
-from homeassistant.const import CONF_PORT
+from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.core import callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
@@ -46,6 +49,9 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+RTI_HTTP_OPTION = "RTI AD-810-100 / AD-46-100 (HTTP read-only)"
+_HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
 CUSTOM_DEVICE_OPTION = ">> Custom Device (define via UI)"
 
 # Choices offered by the custom-device wizard. The options form labels fields
@@ -75,6 +81,18 @@ def _resolve_sources(profile: dict[str, Any]) -> tuple[int, dict[int, str]]:
         count = raw.get("count") or len(names) or 6
         return int(count), names
     return 6, {}
+
+
+def _http_host(value: str) -> str:
+    """Normalize an IP address or hostname without accepting a URL."""
+    host = value.strip().lower()
+    try:
+        return str(ip_address(host))
+    except ValueError:
+        labels = host.removesuffix(".").split(".")
+        if len(host) <= 253 and all(_HOST_LABEL.fullmatch(label) for label in labels):
+            return host
+        raise ValueError("Expected an IP address or hostname") from None
 
 
 def _is_network_url(port: str) -> bool:
@@ -183,10 +201,16 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         profiles = await self.hass.async_add_executor_job(
             load_all_profiles, self.hass.config.config_dir
         )
-        profile_names = sorted(profiles.keys()) + [CUSTOM_DEVICE_OPTION]
+        profile_names = sorted(profiles)
+        if self._discovered_port is None:
+            profile_names = sorted([*profile_names, RTI_HTTP_OPTION])
+        profile_names.append(CUSTOM_DEVICE_OPTION)
 
         if user_input is not None:
             profile_name = user_input[CONF_DEVICE_PROFILE]
+            if profile_name == RTI_HTTP_OPTION and self._discovered_port is None:
+                return await self.async_step_http_host()
+
             port = user_input[CONF_PORT]
 
             # Custom device -> go to multi-step wizard
@@ -266,6 +290,54 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 **description_placeholders,
                 "suggested_ports": ", ".join(suggested_ports),
             },
+        )
+
+    async def async_step_http_host(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure the host for the read-only RTI connection."""
+        entry = (
+            self._get_reconfigure_entry()
+            if self.source == config_entries.SOURCE_RECONFIGURE
+            else None
+        )
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                host = _http_host(user_input[CONF_HOST])
+            except ValueError:
+                errors[CONF_HOST] = "invalid_host"
+            else:
+                port = user_input[CONF_PORT]
+                data = {CONF_HOST: host, CONF_PORT: port}
+                unique_id = f"ac_http_{host}_{port}"
+                if entry is None or unique_id != entry.unique_id:
+                    await self.async_set_unique_id(unique_id)
+                    self._abort_if_unique_id_configured()
+                if entry is not None:
+                    return self.async_update_reload_and_abort(
+                        entry, data_updates=data, unique_id=unique_id
+                    )
+                return self.async_create_entry(
+                    title=RTI_HTTP_OPTION,
+                    data={**data, CONF_DEVICE_PROFILE: RTI_HTTP_OPTION},
+                )
+
+        defaults = dict(entry.data) if entry is not None else {}
+        return self.async_show_form(
+            step_id="http_host",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Required(CONF_HOST): str,
+                        vol.Required(
+                            CONF_PORT, default=defaults.get(CONF_PORT, 80)
+                        ): cv.port,
+                    }
+                ),
+                user_input if user_input is not None else defaults,
+            ),
+            errors=errors,
         )
 
     # --- Custom Device Wizard: Step 1 - Basic Info --------------------------
@@ -573,7 +645,10 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Handle reconfiguration (change serial port without re-adding)."""
+        """Change the connection without re-adding the device."""
+        if CONF_HOST in self._get_reconfigure_entry().data:
+            return await self.async_step_http_host(user_input)
+
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -625,6 +700,14 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     # --- Options Flow -------------------------------------------------------
+
+    @classmethod
+    @callback
+    def async_supports_options_flow(
+        cls, config_entry: config_entries.ConfigEntry
+    ) -> bool:
+        """HTTP output names and source names are set on the amplifier."""
+        return CONF_HOST not in config_entry.data
 
     @staticmethod
     def async_get_options_flow(

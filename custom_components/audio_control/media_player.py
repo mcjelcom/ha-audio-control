@@ -30,6 +30,7 @@ from .const import (
 from .entity import AudioControlEntity
 from .linked_player import AudioControlLinkedPlayer
 from .rs232_protocol import ZoneState
+from .rti_http import RtiHttpCoordinator, async_add_http_zones
 from .serial_manager import SerialManager
 from .streamer_link import links_from_options
 
@@ -49,6 +50,10 @@ async def async_setup_entry(
 ) -> None:
     """Set up media player entities from a config entry."""
     manager = entry.runtime_data
+    if isinstance(manager, RtiHttpCoordinator):
+        async_add_http_zones(entry, manager, async_add_entities)
+        return
+
     # Clamp to what the engine actually built. CONF_NUM_ZONES is frozen into the
     # entry at config-flow time while the zones dict comes from the live profile,
     # so a profile whose zone count is REDUCED in a later release leaves entities

@@ -6,7 +6,7 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
+from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
@@ -25,6 +25,7 @@ from .const import (
 from .dashboard_writer import async_write_dashboard
 from .profile_loader import load_all_profiles
 from .rs232_protocol import AuthenticationError, create_engine
+from .rti_http import RtiHttpCoordinator
 from .serial_manager import SerialManager
 from .services import async_setup_services, async_unload_services
 from .streamer_link import StreamerLinker
@@ -32,6 +33,7 @@ from .streamer_link import StreamerLinker
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.MEDIA_PLAYER, Platform.BINARY_SENSOR]
+HTTP_PLATFORMS = [*PLATFORMS, Platform.SENSOR]
 
 type AudioControlConfigEntry = ConfigEntry
 
@@ -40,6 +42,14 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: AudioControlConfigEntry
 ) -> bool:
     """Set up Audio Control from a config entry."""
+    if CONF_HOST in entry.data:
+        coordinator = RtiHttpCoordinator(hass, entry)
+        entry.runtime_data = coordinator
+        coordinator.async_migrate_devices()
+        await coordinator.async_refresh()
+        await hass.config_entries.async_forward_entry_setups(entry, HTTP_PLATFORMS)
+        return True
+
     profile_name = entry.data.get(CONF_DEVICE_PROFILE, "")
     port = entry.data.get("port", "demo")
 
@@ -145,6 +155,9 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: AudioControlConfigEntry
 ) -> bool:
     """Unload a config entry."""
+    if CONF_HOST in entry.data:
+        return await hass.config_entries.async_unload_platforms(entry, HTTP_PLATFORMS)
+
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         await entry.runtime_data.async_disconnect()
