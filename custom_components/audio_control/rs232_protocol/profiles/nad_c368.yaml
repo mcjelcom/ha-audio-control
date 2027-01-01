@@ -18,6 +18,9 @@ serial:
 
 commands:
   status:      "Main.Power?"
+  volume_status: "Main.Volume?"
+  mute_status:   "Main.Mute?"
+  source_status: "Main.Source?"
   power_on:    "Main.Power=On"
   power_off:   "Main.Power=Off"
   volume_set:  "Main.Volume={volume:+d}"
@@ -27,6 +30,9 @@ commands:
   mute_off:    "Main.Mute=Off"
   source_set:  "Main.Source={source_name}"
 
+# One setting per reply, so each is asked for separately on every poll.
+poll: [volume_status, mute_status, source_status]
+
 response:
   status_pattern: "Main\\.(?P<field>\\w+)=(?P<value>.+)"
   error_response: "?"
@@ -34,15 +40,23 @@ response:
   mapping:
     power:
       field: "value"
+      when: "Power"
       type: "string_bool"
       on_value: "On"
       off_value: "Off"
     volume:
       field: "value"
+      when: "Volume"
       type: "signed_int"
+    mute:
+      field: "value"
+      when: "Mute"
+      type: "string_bool"
+      on_value: "On"
     source:
       field: "value"
-      type: "string"
+      when: "Source"
+      type: "source_name"
 
 volume:
   min: -80

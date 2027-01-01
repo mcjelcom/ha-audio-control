@@ -50,13 +50,13 @@ def test_json_all_zones_item_is_not_preferred() -> None:
 
 def test_json_multi_item_end_to_end_writes_the_right_zone() -> None:
     conn = AsyncSerialConnection(port="demo", engine=engine(RTI), demo_mode=True)
-    before = conn.zones[2].volume
     conn._process_response(
         '{"type":"set_outputvol","status":901,'
         '"value":[{"index":1,"value":40},{"index":2,"value":70}]}'
     )
     assert conn.zones[1].volume == 40
-    assert conn.zones[2].volume == before
+    # Both zones are in the reply, so both are updated.
+    assert conn.zones[2].volume == 70
 
 
 @pytest.mark.parametrize("bad_type", ["[1]", '{"a":1}'])

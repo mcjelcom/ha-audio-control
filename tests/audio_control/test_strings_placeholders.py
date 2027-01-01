@@ -24,6 +24,8 @@ from typing import Any
 
 import pytest
 
+from custom_components.audio_control.config_flow import DEMO_LABEL, _port_selector
+
 COMPONENT = Path("custom_components/audio_control")
 STRINGS = COMPONENT / "strings.json"
 EN = COMPONENT / "translations" / "en.json"
@@ -32,12 +34,9 @@ EN = COMPONENT / "translations" / "en.json"
 # config_flow.py. Kept explicit rather than parsed so that adding a placeholder
 # without a matching string is caught here.
 SUPPLIED: dict[str, set[str]] = {
-    "user": {"suggested_ports", "error_detail"},
-    "reconfigure": {"suggested_ports"},
+    "user": {"error_detail"},
+    "reconfigure": {"error_detail"},
 }
-
-# Supplied only on an error path, so the happy-path description need not use it.
-ERROR_ONLY = {"error_detail"}
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -58,9 +57,11 @@ def test_supplied_placeholders_are_rendered(path: Path, step: str) -> None:
     The work to gather it still happens -- _list_serial_ports() runs in the
     executor on every form render -- while the user sees nothing.
     """
-    desc = load(path)["config"]["step"][step].get("description", "")
-    used = placeholders_in(desc)
-    expected = SUPPLIED[step] - ERROR_ONLY
+    config = load(path)["config"]
+    used = placeholders_in(config["step"][step].get("description", ""))
+    # error_detail is shown by the error message, not by the page text.
+    used |= placeholders_in(config["error"]["cannot_connect"])
+    expected = SUPPLIED[step]
     missing = expected - used
     assert not missing, f"{path.name} step '{step}' never renders: {sorted(missing)}"
 
@@ -90,17 +91,11 @@ def test_strings_and_en_translation_agree() -> None:
     )
 
 
-def test_demo_is_mentioned_where_the_port_is_chosen() -> None:
-    """Demo mode exists but is only reachable by typing 'demo' into a text field.
-
-    There is no checkbox or dropdown entry for it, so the description is the only
-    place a user can learn it exists. Losing that mention would effectively
-    remove the feature without touching any code.
-    """
-    for path in (STRINGS, EN):
-        step = load(path)["config"]["step"]["user"]
-        blob = f"{step.get('description', '')} {step.get('data', {}).get('port', '')}"
-        assert "demo" in blob.lower(), f"{path.name} does not mention demo mode"
+def test_demo_is_offered_where_the_port_is_chosen() -> None:
+    """Someone without the hardware must be able to find demo mode."""
+    options = _port_selector(["/dev/ttyUSB0"]).config["options"]
+    assert {"value": DEMO_LABEL, "label": DEMO_LABEL} in options
+    assert "demo" in DEMO_LABEL.lower()
 
 
 def test_every_error_key_used_by_the_flow_has_a_string() -> None:
@@ -108,10 +103,14 @@ def test_every_error_key_used_by_the_flow_has_a_string() -> None:
 
     invalid_regex was added with its handler; this guards the next one.
     """
-    flow_src = (COMPONENT / "config_flow.py").read_text()
-    used = set(re.findall(r'"base"\]\s*=\s*"([a-z_]+)"', flow_src))
-    used |= set(re.findall(r'errors\["[a-z_]+"\]\s*=\s*"([a-z_]+)"', flow_src))
-    for path in (STRINGS, EN):
-        defined = set(load(path)["config"].get("error", {}))
-        missing = used - defined
-        assert not missing, f"{path.name} missing error strings: {sorted(missing)}"
+    source = (COMPONENT / "config_flow.py").read_text()
+    setup, _, options = source.partition("class AudioControlOptionsFlow")
+    # Shared by both flows.
+    both = {"input_name_not_unique"}
+    for section, flow_src in (("config", setup), ("options", options)):
+        used = set(re.findall(r'errors\[[^]]+\]\s*=\s*"([a-z_]+)"', flow_src)) | both
+        assert len(used) > 2, f"no error keys found for {section}"
+        for path in (STRINGS, EN):
+            defined = set(load(path)[section].get("error", {}))
+            missing = used - defined
+            assert not missing, f"{path.name} {section}: {sorted(missing)}"

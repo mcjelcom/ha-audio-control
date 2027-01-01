@@ -43,14 +43,14 @@ Go to **Settings → Marketplace**, search for **Audio Control**, and click **In
 
     ![Choosing the amplifier](assets/screenshots/setup-step1-x86i.png){ width="420" }
 
-4. Click **Submit**.
+4. Click **Submit**, name your rooms and inputs, and click **Submit** again.
 
 Each zone now appears, ready to switch on, turn up, and change source.
 
 ![Your zones on a dashboard](assets/screenshots/dashboard.png)
 
 !!! tip "No amplifier connected yet?"
-    Type `demo` in **Connection** to try a pretend amplifier.
+    In **Connection**, pick **Demo (no hardware needed)** to try a pretend amplifier.
 
-**Next:** [rename your zones and sources](configuration.md), or see the full
-[AMC X86i example](examples/amc-x86i.md).
+**Next:** [link your streamers](configuration.md#link-a-streamer-to-a-zone), or see the
+full [AMC X86i example](examples/amc-x86i.md).

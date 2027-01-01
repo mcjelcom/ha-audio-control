@@ -64,6 +64,7 @@ class BaseProtocolEngine(ABC):
         """Maximum volume/attenuation value."""
 
     @property
+    @abstractmethod
     def volume_min(self) -> int:
         """Minimum volume value on the device's own scale.
 
@@ -72,7 +73,6 @@ class BaseProtocolEngine(ABC):
         span min..max rather than assuming 0..max -- otherwise every requested
         level collapses toward one end of the range.
         """
-        return 0
 
     @property
     @abstractmethod
@@ -107,6 +107,19 @@ class BaseProtocolEngine(ABC):
         Verified on a real AMC X86i: a tone command to an OFF zone returns "?".
         """
         return bool((self._profile.get("tone") or {}).get("requires_power", False))
+
+    @property
+    def extra_status_commands(self) -> tuple[str, ...]:
+        """Further queries to send after `status` on every poll.
+
+        From the profile's optional `poll:` list, for devices that report one
+        setting per reply: `status` alone never read their volume or input back.
+        """
+        return tuple(str(c) for c in self._profile.get("poll") or ())
+
+    def reset_session(self) -> None:
+        """Forget per-link state (a login). Called before each connection."""
+        return
 
     # ─── Command Formatting ──────────────────────────────────────────────────
 

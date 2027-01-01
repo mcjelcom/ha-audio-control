@@ -30,6 +30,8 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.audio_control.const import DOMAIN
 
+from .flows import finish_names
+
 SOCKET_PORT = "socket://192.168.1.50:4999"
 DISCOVERED = ["/dev/ttyUSB0", "/dev/ttyUSB1"]
 
@@ -278,6 +280,7 @@ async def test_valid_pattern_still_creates_the_entry(
     result = await run_custom_wizard(
         hass, r"Z(?P<zone>\d{2}) PWR(?P<power>\d) VOL(?P<volume>\d{2})"
     )
+    result = await finish_names(hass, result)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     profile = result["data"]["custom_profile"]
     assert profile["response"]["status_pattern"].startswith("Z(?P<zone>")
@@ -304,6 +307,7 @@ async def test_rejected_pattern_can_be_corrected_in_place(
             "error_response": "?",
         },
     )
+    result = await finish_names(hass, result)
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 

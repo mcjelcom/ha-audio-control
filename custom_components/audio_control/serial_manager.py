@@ -53,6 +53,11 @@ class SerialManager:
         return self._connection.connected
 
     @property
+    def responding(self) -> bool:
+        """Return whether the device itself answers (not just the port)."""
+        return self._connection.responding
+
+    @property
     def zones(self) -> dict[int, ZoneState]:
         """Return zone state dict."""
         return self._connection.zones
@@ -123,6 +128,10 @@ class SerialManager:
     async def async_connect(self) -> None:
         """Open serial connection."""
         await self._connection.connect()
+
+    def set_auth_failed_callback(self, callback_fn: Callable[[], None]) -> None:
+        """Call this when the device refuses the login while reconnecting."""
+        self._connection.on_auth_failed = callback_fn
 
     async def async_disconnect(self) -> None:
         """Close serial connection."""

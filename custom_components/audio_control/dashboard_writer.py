@@ -2,7 +2,7 @@
 
 Why this lives in the integration rather than a boot script:
 
-`generate_dashboard.py` in the deployment layer reads `.storage/`, which HA
+A script outside Home Assistant can only read `.storage/`, which HA
 flushes on a timer (`SAVE_DELAY` 10s while running, `SAVE_DELAY_LONG` 180s
 during startup). A boot script therefore reads a stale snapshot from the
 *previous* session and cannot see zones added since. Reading the in-memory
@@ -25,7 +25,7 @@ import yaml
 from homeassistant.const import Platform
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_ZONE_NAMES, DOMAIN
+from .const import CONF_NUM_SOURCES, CONF_SOURCE_NAMES, CONF_ZONE_NAMES, DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -93,91 +93,125 @@ def _entry_features(entry: ConfigEntry) -> dict[str, bool]:
     return features if isinstance(features, dict) else {}
 
 
-def _global_buttons(entry: ConfigEntry) -> list[dict[str, Any]]:
-    """All Off / Group buttons, for the features this device actually has.
+def _button(name: str, icon: str, service: str, **data: Any) -> dict[str, Any]:
+    action: dict[str, Any] = {
+        "action": "perform-action",
+        "perform_action": f"{DOMAIN}.{service}",
+    }
+    if data:
+        action["data"] = data
+    return {
+        "type": "button",
+        "name": name,
+        "icon": icon,
+        "icon_height": "32px",
+        "grid_options": {"columns": 4, "rows": 2},
+        "tap_action": action,
+    }
 
-    Previously gated on zone count alone, so a multi-zone device whose profile
-    lacks the feature still got a button -- and pressing it raised "This device
-    does not support ...". Six of the 13 bundled multi-zone profiles have no
-    group mode, and the Monoprice 6-Zone has neither. An unavailable engine
-    falls back to showing both, preserving the old behaviour.
+
+def _source_label(entry: ConfigEntry, source: int) -> str:
+    names = entry.options.get(CONF_SOURCE_NAMES) or {}
+    return str(names.get(str(source)) or names.get(source) or f"Source {source}")
+
+
+def _global_buttons(entries: list[ConfigEntry]) -> list[dict[str, Any]]:
+    """Whole-house buttons, for the features these devices actually have.
+
+    An unavailable engine (no features known) shows them all. Group and Ungroup
+    are separate buttons: ungrouping used to hide behind a long press.
     """
-    features = _entry_features(entry)
-    unknown = not features
+
+    def supporting(feature: str, command: str) -> list[ConfigEntry]:
+        # The flag alone is not enough: some profiles set it without a command.
+        return [
+            e
+            for e in entries
+            if not (f := _entry_features(e))
+            or (f.get(feature) and e.runtime_data.engine.has_command(command))
+        ]
+
     buttons: list[dict[str, Any]] = []
-
-    if unknown or features.get("has_all_off"):
+    if supporting("has_all_off", "all_off"):
+        buttons.append(_button("All off", "mdi:power", "all_zones_off"))
+    if groups := supporting("has_group_mode", "group_on"):
+        # Group mode plays one input everywhere; say which.
+        label = f"{_source_label(groups[0], 1)} everywhere"
         buttons.append(
-            {
-                "type": "button",
-                "name": "All Off",
-                "icon": "mdi:power-off",
-                "icon_height": "40px",
-                "tap_action": {
-                    "action": "perform-action",
-                    "perform_action": f"{DOMAIN}.all_zones_off",
-                },
-            }
+            _button(label, "mdi:speaker-multiple", "group_mode_on", source=1)
         )
-
-    if unknown or features.get("has_group_mode"):
-        buttons.append(
-            {
-                "type": "button",
-                "name": "Group",
-                "icon": "mdi:speaker-multiple",
-                "icon_height": "40px",
-                "tap_action": {
-                    "action": "perform-action",
-                    "perform_action": f"{DOMAIN}.group_mode_on",
-                    "data": {"source": 1},
-                },
-                "hold_action": {
-                    "action": "perform-action",
-                    "perform_action": f"{DOMAIN}.group_mode_off",
-                },
-            }
-        )
-
+        buttons.append(_button("Ungroup", "mdi:speaker", "group_mode_off"))
     return buttons
 
 
-def build_config(entry: ConfigEntry, zones: list[tuple[int, str]]) -> dict[str, Any]:
-    """Build the Lovelace config for the given zones."""
-    cards: list[dict[str, Any]] = []
-    if len(zones) > 1:
-        # Omit the row entirely when no global feature applies: an empty
-        # horizontal-stack renders as a blank card, which reads as a rendering
-        # fault rather than an absent control.
-        buttons = _global_buttons(entry)
-        if buttons:
-            cards.append({"type": "horizontal-stack", "cards": buttons})
+def _zone_card(entry: ConfigEntry, zone: int, entity_id: str) -> dict[str, Any]:
+    """A tile with volume and input on the card itself.
 
-    cards.extend(
-        {
-            "type": "media-control",
-            "entity": entity_id,
-            "name": _zone_label(entry, zone),
-        }
-        for zone, entity_id in zones
-    )
+    The media-control card used before offered only a power button for an
+    amplifier zone; volume and input were two taps away in the details dialog.
+    """
+    engine = getattr(getattr(entry, "runtime_data", None), "engine", None)
+    features: list[dict[str, Any]] = []
+    if engine is None or engine.volume_max != engine.volume_min:
+        features.append({"type": "media-player-volume-slider"})
+    elif engine.has_command("volume_up"):
+        features.append({"type": "media-player-volume-buttons"})
+    if int(entry.data.get(CONF_NUM_SOURCES, 6)) > 1:
+        features.append({"type": "media-player-source"})
+    if _entry_features(entry).get("has_transport"):
+        features.append({"type": "media-player-playback"})
+    return {
+        "type": "tile",
+        "entity": entity_id,
+        "name": _zone_label(entry, zone),
+        "icon": "mdi:speaker",
+        "icon_tap_action": {"action": "toggle"},
+        "features": features,
+        "grid_options": {"columns": 12},
+    }
+
+
+def build_config(
+    devices: list[tuple[ConfigEntry, list[tuple[int, str]]]],
+) -> dict[str, Any]:
+    """Build the Lovelace config for every amplifier's zones."""
+    sections: list[dict[str, Any]] = []
+
+    def add_section(cards: list[dict[str, Any]]) -> None:
+        sections.append({"type": "grid", "column_span": 3, "cards": cards})
+
+    if sum(len(zones) for _, zones in devices) > 1 and (
+        buttons := _global_buttons([entry for entry, _ in devices])
+    ):
+        add_section(buttons)
+    for entry, zones in devices:
+        cards = [_zone_card(entry, zone, entity_id) for zone, entity_id in zones]
+        if len(devices) > 1:
+            cards.insert(0, {"type": "heading", "heading": entry.title})
+        add_section(cards)
 
     return {
         "title": "Audio Control",
         "views": [
             {
-                "title": "Zones",
+                "title": "Rooms",
                 "path": "zones",
                 "icon": "mdi:speaker-multiple",
-                # Always masonry: the `sections` view type takes a `sections:`
-                # key rather than `cards:`, and HA does not validate YAML
-                # dashboards server-side, so a mismatch fails silently in the
-                # browser with nothing in the log.
-                "type": "masonry",
-                "cards": cards,
+                # Masonry fills the shortest column first, which shuffled the
+                # rooms. This type takes `sections:`, not `cards:`; HA does not
+                # check YAML dashboards, so a mismatch fails only in the browser.
+                "type": "sections",
+                "max_columns": 3,
+                "sections": sections,
             }
         ],
     }
+
+
+def _write_starter(path: Path) -> None:
+    """Put back the "Add your amplifier" page (blocking)."""
+    starter = Path(__file__).with_name("dashboard.yaml")
+    path.write_text(starter.read_text(encoding="utf-8"), encoding="utf-8")
 
 
 def _write(path: Path, body: str) -> None:
@@ -201,7 +235,7 @@ def _should_write(path: Path) -> bool:
     return MANAGED_MARKER in head
 
 
-async def async_write_dashboard(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_write_dashboard(hass: HomeAssistant) -> None:
     """Regenerate the dashboard file if we own it.
 
     Never raises: a dashboard is a convenience, and failing to write one must
@@ -215,19 +249,28 @@ async def async_write_dashboard(hass: HomeAssistant, entry: ConfigEntry) -> None
         )
         return
 
-    zones = _collect_zones(hass, entry.entry_id)
-    if not zones:
+    # Every amplifier shares this one file, so write all of them: each entry used
+    # to write only its own zones and the last one to load hid the others.
+    entries = hass.config_entries.async_entries(DOMAIN)
+    devices = [
+        (e, zones)
+        for e in sorted(entries, key=lambda e: str(e.title))
+        if (zones := _collect_zones(hass, e.entry_id))
+    ]
+    if entries and not devices:
         _LOGGER.debug("No zone entities registered yet; leaving dashboard as-is")
         return
 
-    body = yaml.safe_dump(
-        build_config(entry, zones), sort_keys=False, allow_unicode=True
-    )
-
     try:
-        await hass.async_add_executor_job(_write, path, body)
+        if devices:
+            body = yaml.safe_dump(
+                build_config(devices), sort_keys=False, allow_unicode=True
+            )
+            await hass.async_add_executor_job(_write, path, body)
+        else:
+            await hass.async_add_executor_job(_write_starter, path)
     except OSError as err:
         _LOGGER.warning("Could not write %s: %s", DASHBOARD_RELPATH, err)
         return
 
-    _LOGGER.info("Wrote %s with %d zone card(s)", DASHBOARD_RELPATH, len(zones))
+    _LOGGER.info("Wrote %s for %d device(s)", DASHBOARD_RELPATH, len(devices))

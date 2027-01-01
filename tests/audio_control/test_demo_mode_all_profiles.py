@@ -31,6 +31,8 @@ from rs232_protocol.profile_loader import load_builtin_profiles
 
 from custom_components.audio_control.const import DOMAIN
 
+from .flows import finish_names
+
 # The five that raised TypeError on Submit before ce4a883: their `sources` key is
 # a mapping rather than an int.
 MAPPING_FORM_PROFILES = [
@@ -59,7 +61,8 @@ async def add_via_flow(hass: HomeAssistant, profile_name: str) -> dict[str, Any]
         result["flow_id"],
         user_input={"device_profile": profile_name, CONF_PORT: "demo"},
     )
-    await hass.async_block_till_done()
+    if result["type"] is FlowResultType.FORM:
+        result = await finish_names(hass, result)
     return result  # type: ignore[no-any-return]
 
 

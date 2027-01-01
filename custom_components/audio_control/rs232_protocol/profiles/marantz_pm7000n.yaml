@@ -18,6 +18,9 @@ serial:
 
 commands:
   status:      "PW?"
+  volume_status: "MV?"
+  mute_status:   "MU?"
+  source_status: "SI?"
   power_on:    "PWON"
   power_off:   "PWSTANDBY"
   volume_set:  "MV{volume:02d}"
@@ -27,25 +30,37 @@ commands:
   mute_off:    "MUOFF"
   source_set:  "SI{source_name}"
 
+# One setting per reply, so each is asked for separately on every poll.
+poll: [volume_status, mute_status, source_status]
+
 response:
-  status_pattern: "(?P<cmd>PW|MV|MU|SI)(?P<value>.+)"
+  status_pattern: "^(?P<field>PW|MV|MU|SI)(?!MAX)(?P<value>.+)$"  # MVMAX is the volume limit
   error_response: ""
 
   mapping:
     power:
       field: "value"
+      when: "PW"
       type: "string_bool"
       on_value: "ON"
       off_value: "STANDBY"
     volume:
       field: "value"
+      when: "MV"
       type: "int"
+      digits: 2        # MV505 = 50.5
       min: 0
       max: 98
       inverted: false
+    mute:
+      field: "value"
+      when: "MU"
+      type: "string_bool"
+      on_value: "ON"
     source:
       field: "value"
-      type: "string"
+      when: "SI"
+      type: "source_name"
 
 volume:
   min: 0

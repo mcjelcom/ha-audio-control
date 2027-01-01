@@ -23,4 +23,3 @@ DEMO_PORT: Final = "demo"
 # Linked streamers (2.1.0). Options key: {"<zone>": {"entity_id": str,
 # "source": int, "auto_off_minutes": int}}. 0 minutes = never turn the zone off.
 CONF_STREAMERS: Final = "streamers"
-CONF_SETUP_STREAMERS: Final = "setup_streamers"

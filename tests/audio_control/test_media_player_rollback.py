@@ -145,7 +145,7 @@ async def test_volume_set_rolls_back_on_nak(
     zone = entry.runtime_data.zones[1]
     zone.volume = 20
     eid = zone_entity(hass, 1)
-    with nak(entry):
+    with nak(entry), pytest.raises(HomeAssistantError):
         await call(hass, SERVICE_VOLUME_SET, **{ATTR_ENTITY_ID: eid}, volume_level=0.9)
     assert zone.volume == 20, "volume did not roll back"
 
@@ -162,7 +162,7 @@ async def test_volume_set_rollback_restores_exact_prior_value(
     for original in (0, 7, 31, 62):
         zone.volume = original
         eid = zone_entity(hass, 1)
-        with nak(entry):
+        with nak(entry), pytest.raises(HomeAssistantError):
             await call(
                 hass, SERVICE_VOLUME_SET, **{ATTR_ENTITY_ID: eid}, volume_level=0.25
             )
@@ -204,7 +204,7 @@ async def test_mute_rolls_back_on_nak(
     zone = entry.runtime_data.zones[1]
     zone.mute = original
     eid = zone_entity(hass, 1)
-    with nak(entry):
+    with nak(entry), pytest.raises(HomeAssistantError):
         await call(
             hass,
             SERVICE_VOLUME_MUTE,
@@ -339,7 +339,7 @@ async def test_turn_off_rolls_back_on_nak(
     zone = entry.runtime_data.zones[1]
     zone.power, zone.mute, zone.volume = True, False, 25
     eid = zone_entity(hass, 1)
-    with nak(entry):
+    with nak(entry), pytest.raises(HomeAssistantError):
         await call(hass, SERVICE_TURN_OFF, **{ATTR_ENTITY_ID: eid})
     assert zone.power is True
     assert zone.mute is False
@@ -389,7 +389,7 @@ async def test_volume_step_rolls_back_on_nak(
     zone = entry.runtime_data.zones[1]
     zone.volume = 30
     eid = zone_entity(hass, 1)
-    with nak(entry):
+    with nak(entry), pytest.raises(HomeAssistantError):
         await call(hass, "volume_up", **{ATTR_ENTITY_ID: eid})
     assert zone.volume == 30
 

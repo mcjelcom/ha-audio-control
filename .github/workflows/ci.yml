@@ -68,7 +68,7 @@ jobs:
         run: mypy --strict custom_components/audio_control/
 
       - name: pytest
-        run: pytest tests/ -q
+        run: pytest tests/ -q --cov
 
   hassfest:
     name: Hassfest

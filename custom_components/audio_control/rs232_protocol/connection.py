@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 
 try:
     import serial_asyncio_fast as serial_asyncio
-except ImportError:
+except ImportError:  # pragma: no cover - depends on what is installed
     try:
         import serial_asyncio  # type: ignore[import-not-found, no-redef]
     except ImportError:
@@ -30,6 +30,8 @@ RECONNECT_DELAY_FAST = 5.0
 RECONNECT_DELAY_SLOW = 60.0
 MAX_FAST_RECONNECT_ATTEMPTS = 10
 STATE_REFRESH_INTERVAL = 60.0
+# Full polls without a single reply before the device counts as not responding.
+MAX_SILENT_POLLS = 3
 
 # Bounded queue prevents memory growth from unsolicited device updates
 _RESPONSE_QUEUE_MAX = 64
@@ -49,6 +51,18 @@ _NON_IDEMPOTENT_COMMANDS = frozenset(
         "source_next",
         "source_prev",
     }
+)
+
+# ZoneState fields a reply can set.
+_ZONE_KEYS = (
+    "power",
+    "mute",
+    "volume",
+    "source",
+    "bass",
+    "treble",
+    "balance",
+    "group",
 )
 
 # Type for zone state change callbacks
@@ -110,6 +124,14 @@ class AsyncSerialConnection:
         # Set by connect() when a status probe actually got a parsed reply.
         # Distinct from _connected, which only means the port opened.
         self._device_responded: bool = False
+        # Consecutive full polls the device answered with nothing at all.
+        self._silent_polls: int = 0
+        self._heard_reply: bool = False
+        # Called (once) when a RECONNECT is refused by the device's login, so the
+        # owner can ask for new credentials; connect() itself just raises.
+        self.on_auth_failed: Callable[[], None] | None = None
+        # Mute/volume of a zone just before an optimistic power-off.
+        self._before_off: dict[int, tuple[bool, int]] = {}
         self._probe_lock = asyncio.Lock()
 
         # Zone states. Volume starts at the profile's own QUIET end rather than a
@@ -134,6 +156,15 @@ class AsyncSerialConnection:
     def connected(self) -> bool:
         """Return connection status."""
         return self._connected
+
+    @property
+    def responding(self) -> bool:
+        """Whether the device itself answers, not just whether the port is open.
+
+        A USB adapter stays "connected" with the amplifier switched off at the
+        wall, so the port alone says nothing about the amplifier.
+        """
+        return self._connected and self._silent_polls < MAX_SILENT_POLLS
 
     @property
     def zones(self) -> dict[int, ZoneState]:
@@ -197,13 +228,20 @@ class AsyncSerialConnection:
         """Optimistic power state update."""
         if zone in self._zones:
             state = self._zones[zone]
+            was_on = state.power
             state.power = power
             state.power_known = True
             if not power:
+                if was_on:
+                    self._before_off[zone] = (state.mute, state.volume)
                 state.mute = True
-                state.volume = (
-                    self._engine.volume_max if self._engine.volume_inverted else 0
-                )
+                # The quiet END of the scale, not a bare 0: on a dB scale (NAD
+                # -80..0) a raw 0 is full volume.
+                state.volume = self._engine.ha_volume_to_device(0.0)
+            elif (before := self._before_off.pop(zone, None)) and not was_on:
+                # Devices that never report mute/volume would otherwise stay
+                # "muted at zero" after off -> on. A real reply overrides this.
+                state.mute, state.volume = before
             self._notify_zone(zone)
 
     def rollback_zone_power(
@@ -241,10 +279,18 @@ class AsyncSerialConnection:
             self._notify_all()
             return
 
-        # A reconnect-driven cleanup may have set this; clear it so a retry is
-        # not permanently suppressed.
-        self._shutting_down = False
+        # A new session after disconnect(). Not when the reconnect loop calls: a
+        # disconnect() racing it must win, or a removed device comes back.
+        if self._reconnect_task is None or (
+            self._reconnect_task is not asyncio.current_task()
+        ):
+            self._shutting_down = False
         self._connecting = True
+        # A login belongs to one link: after a drop the device expects a new one.
+        self._engine.reset_session()
+        # Nor may an old link's "login failed" answer the new login.
+        while not self._response_queue.empty():
+            self._response_queue.get_nowait()
 
         try:
             if serial_asyncio is None:
@@ -288,9 +334,23 @@ class AsyncSerialConnection:
             # swallowed by _wait_for_response, so _connected stays True on a
             # half-open link. The reconnect loop needs this stronger signal.
             self._device_responded = bool(first_success)
+            self._silent_polls = (
+                0
+                if first_success or not self._engine.has_command("status")
+                else MAX_SILENT_POLLS
+            )
+            await self._poll_extras(1)
             # Poll remaining zones
             for zone in range(2, self._engine.num_zones + 1):
-                await self.send_command("status", zone=zone)
+                await self._poll_zone(zone)
+            self._notify_all()
+            # The link can close while we are still probing (a serial bridge that
+            # accepts, then hangs up). Reconnects are suppressed while connecting,
+            # so returning normally here left the entry loaded but offline with
+            # nothing pending. Raise: setup retries, or the reconnect loop goes on.
+            if not self._connected:
+                msg = f"{self._port} closed the connection during setup"
+                raise ConnectionError(msg)
         except Exception as err:
             _LOGGER.error("Failed to connect: %s", err)
             self._connected = False
@@ -302,6 +362,7 @@ class AsyncSerialConnection:
             # Cleanup that preserves the ability to reconnect: disconnect()
             # would set _shutting_down and permanently disable retries.
             await self._release_transport(cancel_reconnect=False)
+            self._notify_all()
             raise
         finally:
             self._connecting = False
@@ -310,8 +371,10 @@ class AsyncSerialConnection:
         """Authenticate if the engine's profile declares credentials.
 
         No-op for the text and binary engines, which have no auth concept.
-        Raises AuthenticationError so the caller can surface a re-auth prompt
-        instead of retrying a wrong password forever.
+        Raises AuthenticationError only when the device REJECTS the login, so the
+        caller can ask for new credentials instead of retrying a wrong password.
+        Silence raises ConnectionError: a device that is off or still booting
+        needs a retry, not a new password.
         """
         from .json_engine import JsonProtocolEngine
 
@@ -320,45 +383,32 @@ class AsyncSerialConnection:
         # getattr probing) lets mypy verify the login API actually exists.
         if not isinstance(engine, JsonProtocolEngine):
             return
-        if not engine.requires_login or engine.logged_in:
-            return
-        if not self._writer:
+        if not engine.requires_login or engine.logged_in or not self._writer:
             return
 
         _LOGGER.debug("Authenticating to %s", self._port)
         self._writer.write(engine.format_login())
         await self._writer.drain()
 
-        # Wait for the login reply specifically; a generic response does not
-        # prove the credentials were accepted.
-        deadline = asyncio.get_running_loop().time() + engine.response_timeout
-        while True:
-            remaining = deadline - asyncio.get_running_loop().time()
-            if remaining <= 0:
-                # A silent device must NOT be treated as authenticated. Returning
-                # here left engine.logged_in False while connect() carried on to
-                # the status probes, so every subsequent command went to an
-                # unauthenticated session and failed opaquely. Silence is the
-                # common case for a wrong port, or a non-RTI device on an RTI
-                # profile -- exactly when a clear error matters most.
-                msg = f"No login response from {self._port}"
-                raise AuthenticationError(msg)
-            try:
-                raw = await asyncio.wait_for(
-                    self._response_queue.get(), timeout=remaining
-                )
-            except TimeoutError as err:
-                msg = f"No login response from {self._port}"
-                raise AuthenticationError(msg) from err
-            parsed = engine.parse_response(raw)
-            if not parsed:
-                continue
-            if parsed.get("login_success"):
-                _LOGGER.info("Authenticated to %s", self._port)
-                return
-            if parsed.get("login_failed"):
-                msg = f"Authentication rejected by {self._port}"
-                raise AuthenticationError(msg)
+        # Wait for the login reply specifically; a generic response does not prove
+        # the credentials were accepted. Silence must not count as success either:
+        # every later command would fail on an unauthenticated session. It is the
+        # common case for a wrong port or a device that is not an RTI.
+        try:
+            async with asyncio.timeout(engine.response_timeout):
+                while True:
+                    parsed = engine.parse_response(await self._response_queue.get())
+                    if not parsed:
+                        continue
+                    if parsed.get("login_success"):
+                        _LOGGER.info("Authenticated to %s", self._port)
+                        return
+                    if parsed.get("login_failed"):
+                        msg = f"Authentication rejected by {self._port}"
+                        raise AuthenticationError(msg)
+        except TimeoutError as err:
+            msg = f"No login response from {self._port}"
+            raise ConnectionError(msg) from err
 
     async def disconnect(self) -> None:
         """Close the connection permanently and cancel background tasks.
@@ -406,6 +456,35 @@ class AsyncSerialConnection:
     # ─── Command Sending ─────────────────────────────────────────────────────
 
     async def send_command(self, command_name: str, **kwargs: Any) -> bool:
+        """Send a command and, once the device confirms it, apply its effect.
+
+        A device that only acknowledges "all off" or a tone change never reports
+        the new state, so zones kept showing the old one. Demo mode has no device
+        to report anything.
+        """
+        ok = await self._send_with_retry(command_name, **kwargs)
+        if ok:
+            self._apply_confirmed(command_name, kwargs)
+        return ok
+
+    def _apply_confirmed(self, command_name: str, kwargs: dict[str, Any]) -> None:
+        """Reflect commands the entities don't update optimistically themselves."""
+        if command_name in ("all_off", "group_on", "group_off"):
+            self._apply_global({"global": command_name})
+        elif command_name in ("bass_set", "treble_set"):
+            zone = self._zones.get(kwargs.get("zone", 0))
+            if zone is not None and "level" in kwargs:
+                level = int(kwargs["level"])
+                # Some profiles can't express a cut and send it as flat.
+                encode = self._engine.format_command
+                if encode(command_name, **kwargs) == encode(
+                    command_name, **{**kwargs, "level": 0}
+                ):
+                    level = 0
+                setattr(zone, command_name.removesuffix("_set"), level)
+                self._notify_zone(kwargs["zone"])
+
+    async def _send_with_retry(self, command_name: str, **kwargs: Any) -> bool:
         """Format and send a command. Returns True on success.
 
         Supports configurable retry (from engine.retry_count) and
@@ -458,10 +537,7 @@ class AsyncSerialConnection:
             try:
                 # Drain stale responses
                 while not self._response_queue.empty():
-                    try:
-                        self._response_queue.get_nowait()
-                    except asyncio.QueueEmpty:
-                        break
+                    self._response_queue.get_nowait()
 
                 data = self._engine.frame_to_bytes(framed)
                 _LOGGER.debug("TX: %s", data)
@@ -497,10 +573,10 @@ class AsyncSerialConnection:
     # a reply with no field is never rejected, because most protocols answer every
     # command with the same status frame and have nothing to correlate on.
     _COMMAND_FAMILIES: ClassVar[dict[str, frozenset[str]]] = {
-        "power": frozenset({"power", "standby", "pwr"}),
-        "volume": frozenset({"volume", "vol", "mastervolume"}),
-        "mute": frozenset({"mute", "mut"}),
-        "source": frozenset({"source", "src", "input"}),
+        "power": frozenset({"power", "standby", "pwr", "pw"}),
+        "volume": frozenset({"volume", "vol", "mastervolume", "mv"}),
+        "mute": frozenset({"mute", "mut", "mu"}),
+        "source": frozenset({"source", "src", "input", "inp", "si"}),
         "bass": frozenset({"bass", "bas"}),
         "treble": frozenset({"treble", "treb", "trb"}),
         "balance": frozenset({"balance", "bal"}),
@@ -563,85 +639,88 @@ class AsyncSerialConnection:
         """
         max_mismatches = 10  # Safety bound against a chatty device
         mismatches = 0
-        # Deadline for the WHOLE wait. Previously the timeout was per-message and
-        # reset on every arrival, so a chatty device could hold _command_lock for
-        # max_mismatches * response_timeout (15s by default) and, with retries,
-        # block the command path for minutes.
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + self._engine.response_timeout
+        # One deadline for the WHOLE wait: a per-message one is reset by every
+        # arrival, so a chatty device could hold _command_lock for
+        # max_mismatches * response_timeout and block the command path.
         try:
-            while mismatches < max_mismatches:
-                remaining = deadline - loop.time()
-                if remaining <= 0:
-                    raise TimeoutError
-                response = await asyncio.wait_for(
-                    self._response_queue.get(), timeout=remaining
-                )
+            async with asyncio.timeout(self._engine.response_timeout):
+                while mismatches < max_mismatches:
+                    response = await self._response_queue.get()
 
-                if response == "__ERROR__":
-                    _LOGGER.warning("Device error for '%s'", command_name)
-                    return False
+                    if response == "__ERROR__":
+                        _LOGGER.warning("Device error for '%s'", command_name)
+                        return False
 
-                parsed = self._engine.parse_response(response)
+                    parsed = self._engine.parse_response(response)
 
-                # Only a PARSED response confirms a command. Accepting an
-                # unrecognized line (a boot banner, an echo, line noise) as an
-                # ACK let the zone-prefix auto-detection lock in the wrong prefix
-                # permanently, and made unrelated traffic satisfy pending
-                # commands.
-                if not parsed:
-                    _LOGGER.debug(
-                        "Ignoring unparseable response while awaiting '%s': %r",
-                        command_name,
-                        response,
-                    )
-                    mismatches += 1
-                    continue
-
-                # A global frame confirms only a GLOBAL command. Accepting it for
-                # anything pending meant a device-initiated broadcast -- an AMC
-                # emits ZALLOFF when All Off is pressed on the front panel --
-                # confirmed whatever command was in flight, committing optimistic
-                # state (rollback skipped) for a command the device may have
-                # rejected.
-                if "global" in parsed:
-                    if expected_zone is None:
-                        return True
-                    # Exception: a device-wide POWER reply (RTI set_powerstate,
-                    # `scope: device`) is the only answer a power command on such a
-                    # unit ever gets. Rejecting it timed every turn_on/off out and
-                    # rolled the commanded zone back while _apply_global had already
-                    # set every other zone -- leaving the zones disagreeing.
-                    if (
-                        parsed["global"] == "power"
-                        and self._command_family(command_name) == "power"
-                    ):
-                        return True
-                    mismatches += 1
-                    continue
-
-                # No zone expected (global commands) — any parsed response is ok.
-                if expected_zone is None:
-                    return True
-
-                # Single-zone devices were exempted entirely, under a comment
-                # claiming they "cannot mis-correlate". They can: the NAD C 368
-                # reports one field per frame, so an unsolicited Main.Volume=-30
-                # push confirmed a pending power_on. Correlate by command family
-                # where the reply says which setting it describes, and fall back to
-                # "it parsed" for protocols whose replies are opaque (the AMC XIA
-                # answers everything with the same status frame).
-                if self._engine.num_zones == 1:
-                    if self._response_contradicts(command_name, parsed):
+                    # Only a PARSED response confirms a command. Accepting an
+                    # unrecognized line (a boot banner, an echo, line noise) as an
+                    # ACK let the zone-prefix auto-detection lock in the wrong prefix
+                    # permanently, and made unrelated traffic satisfy pending
+                    # commands.
+                    if not parsed:
+                        _LOGGER.debug(
+                            "Ignoring unparseable response while awaiting '%s': %r",
+                            command_name,
+                            response,
+                        )
                         mismatches += 1
                         continue
-                    return True
 
-                if parsed.get("zone") == expected_zone:
-                    return True
+                    if parsed.get("error"):
+                        return False
 
-                # Parsed, but for a different zone — keep waiting.
-                mismatches += 1
+                    # A global frame confirms only a GLOBAL command. Accepting it for
+                    # anything pending meant a device-initiated broadcast -- an AMC
+                    # emits ZALLOFF when All Off is pressed on the front panel --
+                    # confirmed whatever command was in flight, committing optimistic
+                    # state (rollback skipped) for a command the device may have
+                    # rejected.
+                    if "global" in parsed:
+                        if expected_zone is None:
+                            return True
+                        # The AMC XIA has no status command; its probe (*MODEL) is
+                        # answered by a global frame. On a one-zone device any parsed
+                        # reply proves the device is alive, which is all a status
+                        # poll has to confirm.
+                        if command_name == "status" and self._engine.num_zones == 1:
+                            return True
+                        # Exception: a device-wide POWER reply (RTI set_powerstate,
+                        # `scope: device`) is the only answer a power command on such a
+                        # unit ever gets. Rejecting it timed every turn_on/off out and
+                        # rolled the commanded zone back while _apply_global had already
+                        # set every other zone -- leaving the zones disagreeing.
+                        if (
+                            parsed["global"] == "power"
+                            and self._command_family(command_name) == "power"
+                        ):
+                            return True
+                        mismatches += 1
+                        continue
+
+                    # No zone expected (global commands) — any parsed response is ok.
+                    if expected_zone is None:
+                        return True
+
+                    # Single-zone devices were exempted entirely, under a comment
+                    # claiming they "cannot mis-correlate". They can: the NAD C 368
+                    # reports one field per frame, so an unsolicited Main.Volume=-30
+                    # push confirmed a pending power_on. Correlate by command family
+                    # where the reply says which setting it describes, and fall back to
+                    # "it parsed" for protocols whose replies are opaque (the AMC XIA
+                    # answers everything with the same status frame).
+                    if self._engine.num_zones == 1:
+                        if self._response_contradicts(command_name, parsed):
+                            mismatches += 1
+                            continue
+                        return True
+
+                    reported = [parsed, *parsed.get("zones", ())]
+                    if any(z.get("zone") == expected_zone for z in reported):
+                        return True
+
+                    # Parsed, but for a different zone — keep waiting.
+                    mismatches += 1
 
             _LOGGER.warning(
                 "Too many unmatched responses for '%s' zone %s",
@@ -675,21 +754,9 @@ class AsyncSerialConnection:
             _LOGGER.warning("Reconnect attempt %d to %s", attempt, self._port)
             await asyncio.sleep(delay)
             try:
-                # Clean up old tasks before reconnecting
-                if self._read_task:
-                    self._read_task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await self._read_task
-                    self._read_task = None
-                if self._refresh_task:
-                    self._refresh_task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await self._refresh_task
-                    self._refresh_task = None
-                if self._writer:
-                    self._writer.close()
-                    self._writer = None
-                self._reader = None
+                # An unplugged adapter raises from close(); unguarded, that made
+                # every later attempt fail the same way, forever.
+                await self._release_transport(cancel_reconnect=False)
                 # Re-run zone-prefix detection: a prefix locked in from a bad
                 # first probe would otherwise persist for the process lifetime.
                 from .protocol_engine import ProtocolEngine
@@ -713,6 +780,11 @@ class AsyncSerialConnection:
                     attempt,
                     self._port,
                 )
+            except AuthenticationError as err:
+                _LOGGER.error("Reconnect %d: login refused: %s", attempt, err)
+                if self.on_auth_failed is not None:
+                    self.on_auth_failed()
+                    return  # new credentials reload the entry
             except Exception as err:
                 _LOGGER.warning("Reconnect %d failed: %s", attempt, err)
 
@@ -759,6 +831,18 @@ class AsyncSerialConnection:
                 self._device_responded = True
             return ok
 
+    async def _poll_zone(self, zone: int) -> None:
+        """Ask for a zone's state: `status`, then any per-setting queries."""
+        await self.send_command("status", zone=zone)
+        await self._poll_extras(zone)
+
+    async def _poll_extras(self, zone: int) -> None:
+        """Send the profile's extra queries (devices that report one setting each)."""
+        for command in self._engine.extra_status_commands:
+            if not self._connected:
+                return
+            await self.send_command(command, zone=zone)
+
     # ─── Periodic Refresh ────────────────────────────────────────────────────
 
     async def _periodic_refresh(self) -> None:
@@ -771,13 +855,20 @@ class AsyncSerialConnection:
         while not self._shutting_down:
             await asyncio.sleep(interval)
             if self._connected and not self._shutting_down:
+                self._heard_reply = False
                 for zone in range(1, self._engine.num_zones + 1):
                     if not self._connected:
                         break
                     if zone == 1 and self._zone_prefix_unconfirmed():
                         await self._probe_zone_prefix()
+                        await self._poll_extras(zone)
                     else:
-                        await self.send_command("status", zone=zone)
+                        await self._poll_zone(zone)
+                if not self._heard_reply and self._engine.has_command("status"):
+                    self._silent_polls += 1
+                    if self._silent_polls == MAX_SILENT_POLLS:
+                        _LOGGER.warning("%s is open but nothing answers", self._port)
+                        self._notify_all()
 
     # ─── Read Loop ───────────────────────────────────────────────────────────
 
@@ -786,10 +877,8 @@ class AsyncSerialConnection:
         buffer = b""
         consecutive_errors = 0
 
-        while True:
+        while self._reader:
             try:
-                if not self._reader:
-                    break
                 data = await self._reader.read(256)
                 if not data:
                     _LOGGER.warning("Serial EOF")
@@ -853,6 +942,8 @@ class AsyncSerialConnection:
         global_type = parsed["global"]
         if global_type == "all_off":
             for zn, zs in self._zones.items():
+                if zs.power:
+                    self._before_off[zn] = (zs.mute, zs.volume)
                 zs.power = False
                 zs.power_known = True
                 zs.mute = True
@@ -897,6 +988,14 @@ class AsyncSerialConnection:
             self._enqueue_response(line)
             return
 
+        self._mark_heard()
+
+        # A refused login keeps its frame: _async_login must be able to tell
+        # "wrong password" from any other device error.
+        if parsed.get("login_failed"):
+            self._enqueue_response(line)
+            return
+
         # Error
         if parsed.get("error"):
             self._enqueue_response("__ERROR__")
@@ -908,7 +1007,21 @@ class AsyncSerialConnection:
             self._enqueue_response(line)
             return
 
-        # Zone-specific response
+        self._apply_zone(parsed)
+        for other in parsed.get("zones", ()):
+            self._apply_zone(other)
+        self._enqueue_response(line)
+
+    def _mark_heard(self) -> None:
+        """The device said something we understand: it is there."""
+        self._heard_reply = True
+        was_silent = self._silent_polls >= MAX_SILENT_POLLS
+        self._silent_polls = 0
+        if was_silent:
+            self._notify_all()
+
+    def _apply_zone(self, parsed: dict[str, Any]) -> None:
+        """Store what a reply says about one zone."""
         zone_num: int | None = parsed.get("zone")
         if zone_num is None and self._engine.num_zones == 1:
             # A one-zone device has no zone to report, so 13 single-zone profiles
@@ -925,26 +1038,12 @@ class AsyncSerialConnection:
             zone_num = 1
         if zone_num is not None and zone_num in self._zones:
             state = self._zones[zone_num]
+            for key in _ZONE_KEYS:
+                if key in parsed:
+                    setattr(state, key, parsed[key])
             if "power" in parsed:
-                state.power = parsed["power"]
                 state.power_known = True
-            if "mute" in parsed:
-                state.mute = parsed["mute"]
-            if "volume" in parsed:
-                state.volume = parsed["volume"]
-            if "source" in parsed:
-                state.source = parsed["source"]
-            if "bass" in parsed:
-                state.bass = parsed["bass"]
-            if "treble" in parsed:
-                state.treble = parsed["treble"]
-            if "balance" in parsed:
-                state.balance = parsed["balance"]
-            if "group" in parsed:
-                state.group = parsed["group"]
             self._notify_zone(zone_num)
-
-        self._enqueue_response(line)
 
     def _enqueue_response(self, line: str | bytes) -> None:
         """Put a response on the queue, dropping oldest if full."""

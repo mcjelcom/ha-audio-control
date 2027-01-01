@@ -45,27 +45,27 @@ Go to **Settings → Devices & services → Add integration**, search for **Audi
 and enter:
 
 - **Device:** `AMC X86 / X86i`
-- **Connection:** the path from step 2
+- **Connection:** the adapter from step 2
 
 ![Setup form with the AMC X86 / X86i profile selected](../assets/screenshots/setup-step1-x86i.png){ width="480" }
 
-Click **Submit**. Audio Control creates **6 zones** (power, volume, mute, and source) and a
+Click **Submit**. Then replace *Zone 1…6* and *Source 1…8* with real names, such as
+*Kitchen*, *Patio*, *Streamer*, and *TV*, and click **Submit** again.
+
+![Naming the rooms and inputs](../assets/screenshots/setup-names.png){ width="420" }
+
+Audio Control creates **6 zones** (power, volume, mute, and source) and a
 **connection indicator** that shows whether the amplifier answers.
 
 ![The Audio Control integration with the X86i device](../assets/screenshots/integration-page.png)
 
 !!! note "No amplifier yet?"
-    Enter `demo` as the connection for a simulated X86i. Later, use the device's
+    Pick **Demo (no hardware needed)** as the connection for a simulated X86i. Later, use the device's
     **⋮ → Reconfigure** to enter the real port.
 
-## 4. Name your zones and sources
+To change a name later, see [Names and settings](../configuration.md).
 
-Click the **gear icon** next to the amplifier. Replace *Zone 1…6* and *Source 1…8*
-with real names, such as *Kitchen*, *Patio*, *Streamer*, and *TV*.
-
-![Renaming zones and sources](../assets/screenshots/options-names.png){ width="420" }
-
-## 5. Use it
+## 4. Use it
 
 Each zone works like a smart speaker: on dashboards, in the phone app, by voice, and in
 automations.

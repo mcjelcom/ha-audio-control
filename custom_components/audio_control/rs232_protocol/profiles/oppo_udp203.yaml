@@ -35,14 +35,17 @@ commands:
   mute_off:    "UMT"
 
 response:
-  status_pattern: "(?P<cmd>\\w+) (?P<status>OK|\\w+)"
+  status_pattern: "^(?:(?P<cmd>[A-Z0-9]{3}) )?OK(?: (?P<detail>.+))?$"
   error_response: "ER"
+  error_pattern: "^(?:[A-Z0-9]{3} )?ER\\b"   # "ER INVALID", "QPL ER ..."
 
   mapping:
     power:
-      field: "status"
-      type: "string_bool"
-      on_value: "OK"
+      # "OK ON" / "OK OFF" / "OK PLAY": only OFF means off. A bare "OK" says
+      # nothing about power, so it changes nothing.
+      field: "detail"
+      type: "string_not"
+      off_value: "OFF"
     transport:
       field: "cmd"
       type: "string"

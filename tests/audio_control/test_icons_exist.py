@@ -21,6 +21,7 @@ COMPONENT = Path(__file__).resolve().parents[2] / "custom_components" / "audio_c
 KNOWN_ICONS = {
     "music-clef-bass",
     "music-clef-treble",
+    "power",
     "power-off",
     "speaker",
     "speaker-multiple",

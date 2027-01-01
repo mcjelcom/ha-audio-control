@@ -38,8 +38,9 @@ Then:
 
 From the menu (☰, top left), tap **Audio Control** (see
 [Ready-made dashboard](dashboard.md)) or another dashboard with your zones (see
-[Put zones on a dashboard](using-zones.md#put-zones-on-a-dashboard)). Tap a zone's name
-for **volume**, **source**, and **power**.
+[Put zones on a dashboard](using-zones.md#put-zones-on-a-dashboard)). **Volume**
+and **source** are on each card; tap the speaker icon for **power**. Tap a zone's name
+for more.
 
 <div class="grid" markdown>
 ![The Audio Control dashboard in the app](assets/screenshots/app-10-dashboard.png){ width="220" }
@@ -50,7 +51,8 @@ for **volume**, **source**, and **power**.
 **Widgets:** for one-tap on/off, long-press the home screen, tap
 **widgets → Home Assistant**, and pick a zone.
 
-*Screenshots: Android app (2026.11), demo amplifier. The iPhone app is similar.*
+*Setup screenshots: Android app (2026.11). Dashboard screenshots: a phone-size browser;
+the apps show the same page. The iPhone app is similar.*
 
 ## Away from home
 

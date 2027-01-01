@@ -1,7 +1,8 @@
 # Ready-made dashboard
 
 Audio Control can build a self-updating **Audio Control** dashboard: one card per zone,
-plus **All Off** and **Group** buttons.
+plus **All off**, **(first input) everywhere**, and **Ungroup** buttons if your amplifier has them. With more than one
+amplifier, all of them are on it.
 
 ![The Audio Control dashboard](assets/screenshots/balena-dashboard.png)
 

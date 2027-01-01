@@ -22,6 +22,7 @@ import logging
 import re
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
@@ -143,6 +144,18 @@ def _resolve_targets(hass: HomeAssistant, call: ServiceCall) -> list[str]:
     integration's own media_player entities so that targeting a whole area
     containing unrelated players does not produce spurious not_valid_zone errors.
     """
+    if call.data.get("entity_id") in ("all", ["all"]):
+        # HA's helper drops `all` instead of expanding it.
+        return sorted(
+            e.entity_id
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            for e in er.async_entries_for_config_entry(
+                er.async_get(hass), entry.entry_id
+            )
+            if e.domain == "media_player"
+            and e.disabled_by is None
+            and _ZONE_UID.search(e.unique_id)
+        )
     if TargetSelection is not None:
         referenced = async_extract_referenced_entity_ids(
             hass, TargetSelection(call.data), expand_group=True
@@ -373,7 +386,25 @@ async def async_setup_services(hass: HomeAssistant) -> None:
 
     async def handle_group_mode_on(call: ServiceCall) -> None:
         """Handle group_mode_on service (all devices with group support)."""
-        await _broadcast("group_on", "has_group_mode", source=int(call.data["source"]))
+        source = int(call.data["source"])
+        inputs = max(
+            (
+                m.engine.num_sources
+                for m in _get_all_managers(hass)
+                if m.engine.has_command("group_on")
+            ),
+            default=source,
+        )
+        if source > inputs:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_source",
+                translation_placeholders={
+                    "source": str(source),
+                    "available": f"1-{inputs}",
+                },
+            )
+        await _broadcast("group_on", "has_group_mode", source=source)
 
     async def handle_group_mode_off(_call: ServiceCall) -> None:
         """Handle group_mode_off service (all devices with group support)."""
@@ -405,7 +436,14 @@ _SERVICES = (
 
 
 async def async_unload_services(hass: HomeAssistant) -> None:
-    """Unload services when the last config entry is removed."""
-    if not hass.config_entries.async_entries(DOMAIN):
+    """Unload services when the last loaded entry is unloaded.
+
+    The entry being unloaded is still listed (not LOADED any more), so count
+    loaded ones; counting all entries meant the services were never removed.
+    """
+    if not any(
+        entry.state is ConfigEntryState.LOADED
+        for entry in hass.config_entries.async_entries(DOMAIN)
+    ):
         for service in _SERVICES:
             hass.services.async_remove(DOMAIN, service)

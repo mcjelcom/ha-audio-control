@@ -33,6 +33,8 @@ from custom_components.audio_control.const import (
     DOMAIN,
 )
 
+from .flows import submit_page
+
 RTI_PROFILE_NAME = "RTI AD-810-100 / AD-46-100"
 
 
@@ -61,24 +63,8 @@ def make_entry(options: dict[str, Any]) -> MockConfigEntry:
 async def rename_zone_one(
     hass: HomeAssistant, entry: MockConfigEntry, name: str = "Living Room"
 ) -> Any:
-    """Submit the options form the way the UI does: blank credential fields.
-
-    vol.Optional with default="" means an untouched password field arrives as ""
-    -- indistinguishable from a user clearing it. That ambiguity is the bug.
-    """
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.FORM
-    return await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={
-            "zone_1": name,
-            "zone_2": "Kitchen",
-            "source_1": "Source 1",
-            "source_2": "Source 2",
-            CONF_LOGIN_USERNAME: "",
-            CONF_LOGIN_PASSWORD: "",
-        },
-    )
+    """Rename a room on the Room names page."""
+    return await submit_page(hass, entry, "zones", {"zone_1": name})
 
 
 async def test_rename_preserves_saved_credentials(hass: HomeAssistant) -> None:
@@ -148,17 +134,11 @@ async def test_new_credentials_still_override(hass: HomeAssistant) -> None:
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={
-            "zone_1": "Zone 1",
-            "zone_2": "Zone 2",
-            "source_1": "Source 1",
-            "source_2": "Source 2",
-            CONF_LOGIN_USERNAME: "installer",
-            CONF_LOGIN_PASSWORD: "new-pass",
-        },
+    await submit_page(
+        hass,
+        entry,
+        "login",
+        {CONF_LOGIN_USERNAME: "installer", CONF_LOGIN_PASSWORD: "new-pass"},
     )
     assert entry.options[CONF_LOGIN_PASSWORD] == "new-pass"
 
@@ -204,3 +184,15 @@ async def test_unrelated_options_keys_are_preserved(hass: HomeAssistant) -> None
     await rename_zone_one(hass, entry)
 
     assert entry.options.get("some_future_setting") == 42
+
+
+async def test_blank_login_fields_keep_the_stored_login(hass: HomeAssistant) -> None:
+    """The page never shows the stored password, so blank cannot mean "delete"."""
+    entry = make_entry({CONF_LOGIN_USERNAME: "installer", CONF_LOGIN_PASSWORD: "keep"})
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    await submit_page(hass, entry, "login", {CONF_LOGIN_USERNAME: ""})
+    assert entry.options[CONF_LOGIN_USERNAME] == "installer"
+    assert entry.options[CONF_LOGIN_PASSWORD] == "keep"

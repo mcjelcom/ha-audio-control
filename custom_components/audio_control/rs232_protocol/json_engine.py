@@ -231,6 +231,10 @@ class JsonProtocolEngine(BaseProtocolEngine):
         """Whether we've successfully authenticated."""
         return self._logged_in
 
+    def reset_session(self) -> None:
+        """A new link is a new session: the device wants a login again."""
+        self._logged_in = False
+
     # ─── Command Formatting ──────────────────────────────────────────────────
 
     def format_command(self, command_name: str, **kwargs: Any) -> bytes | None:
@@ -436,18 +440,33 @@ class JsonProtocolEngine(BaseProtocolEngine):
                 if "value" in item:
                     result["raw_value"] = item["value"]
 
-        for state_key, src_field in fields.items():
-            if item is not None:
-                if src_field not in item:
-                    continue
-                raw = item[src_field]
-            elif src_field == "value":
-                raw = value  # scalar reply: the bare value IS the field
-            else:
-                continue
-            coerced = self._coerce(state_key, raw)
-            if coerced is not None:
-                result[state_key] = coerced
+        if item is None:
+            # Scalar reply: the bare value IS the field.
+            item = {"value": value}
+        result.update(self._item_state(fields, item))
+
+        # One reply may describe several zones; the others go in `zones`.
+        if zone_field and isinstance(value, list):
+            others = [
+                {"zone": int(v[zone_field]), **self._item_state(fields, v)}
+                for v in value
+                if isinstance(v, dict)
+                and v is not item
+                and _positive_int(v.get(zone_field))
+            ]
+            if others:
+                result["zones"] = others
+
+    def _item_state(
+        self, fields: dict[str, str], item: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The mapped, type-checked state keys one reply item carries."""
+        state = {
+            key: self._coerce(key, item[source])
+            for key, source in fields.items()
+            if source in item
+        }
+        return {key: value for key, value in state.items() if value is not None}
 
     @staticmethod
     def _coerce(state_key: str, raw: Any) -> Any:

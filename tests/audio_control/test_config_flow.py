@@ -14,6 +14,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant.common import MockConfigEntry
 
+from .flows import finish_names, submit_page
+
 DOMAIN = "audio_control"
 
 
@@ -86,6 +88,7 @@ class TestUserStep:
                 "port": "/dev/ttyUSB0",
             },
         )
+        result = await finish_names(hass, result)
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert result["title"] == "AMC X86 / X86i"
         assert result["data"]["port"] == "/dev/ttyUSB0"
@@ -109,6 +112,7 @@ class TestUserStep:
                 "port": "demo",
             },
         )
+        result = await finish_names(hass, result)
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert result["title"] == "AMC X86 / X86i (Demo)"
         assert result["data"]["port"] == "demo"
@@ -243,6 +247,7 @@ class TestCustomWizard:
                 "error_response": "ERR",
             },
         )
+        result = await finish_names(hass, result)
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert result["title"] == "My Amp (Demo)"
         assert result["data"]["device_profile"] == "__custom__"
@@ -392,19 +397,12 @@ class TestOptionsFlow:
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
-        result = await hass.config_entries.options.async_init(entry.entry_id)
-        assert result["type"] is FlowResultType.FORM
-        assert result["step_id"] == "init"
-
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"],
-            user_input={
-                "zone_1": "Living Room",
-                "zone_2": "Kitchen",
-                "source_1": "Turntable",
-                "source_2": "TV",
-            },
-        )
-        assert result["type"] is FlowResultType.CREATE_ENTRY
+        for page, names in (
+            ("zones", {"zone_1": "Living Room", "zone_2": "Kitchen"}),
+            ("inputs", {"source_1": "Turntable", "source_2": "TV"}),
+        ):
+            result = await submit_page(hass, entry, page, names)
+            assert result["type"] is FlowResultType.CREATE_ENTRY
+            await hass.async_block_till_done()
         assert entry.options["zone_names"] == {1: "Living Room", 2: "Kitchen"}
         assert entry.options["source_names"] == {1: "Turntable", 2: "TV"}

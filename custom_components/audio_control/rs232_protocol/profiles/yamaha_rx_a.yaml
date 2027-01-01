@@ -18,6 +18,9 @@ serial:
 
 commands:
   status:      "MAIN:PWR=?"
+  volume_status: "MAIN:VOL=?"
+  mute_status:   "MAIN:MUTE=?"
+  source_status: "MAIN:INP=?"
   power_on:    "MAIN:PWR=On"
   power_off:   "MAIN:PWR=Standby"
   volume_set:  "MAIN:VOL={volume:+.1f}"
@@ -27,22 +30,33 @@ commands:
   mute_off:    "MAIN:MUTE=Off"
   source_set:  "MAIN:INP={source_name}"
 
+# One setting per reply, so each is asked for separately on every poll.
+poll: [volume_status, mute_status, source_status]
+
 response:
   status_pattern: "MAIN:(?P<field>PWR|VOL|MUTE|INP)=(?P<value>.+)"
-  error_response: "@UNDEFINED"
+  error_response: "UNDEFINED"  # compared after the "@" prefix is stripped
 
   mapping:
     power:
       field: "value"
+      when: "PWR"
       type: "string_bool"
       on_value: "On"
       off_value: "Standby"
     volume:
       field: "value"
+      when: "VOL"
       type: "signed_int"
+    mute:
+      field: "value"
+      when: "MUTE"
+      type: "string_bool"
+      on_value: "On"
     source:
       field: "value"
-      type: "string"
+      when: "INP"
+      type: "source_name"
 
 volume:
   min: -80

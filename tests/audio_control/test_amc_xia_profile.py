@@ -30,6 +30,8 @@ from rs232_protocol.profile_loader import BUILTIN_PROFILES_DIR, load_builtin_pro
 
 from custom_components.audio_control.const import DOMAIN
 
+from .flows import finish_names
+
 PROFILE_NAME = "AMC XIA100e / XIA150e"
 F = MediaPlayerEntityFeature
 
@@ -137,7 +139,7 @@ async def setup_xia(hass: HomeAssistant) -> Any:
         result["flow_id"],
         user_input={"device_profile": PROFILE_NAME, CONF_PORT: "demo"},
     )
-    await hass.async_block_till_done()
+    result = await finish_names(hass, result)
     assert result["type"].value == "create_entry", result
     assert result["result"].state is ConfigEntryState.LOADED
     return result["result"]
@@ -294,7 +296,7 @@ async def test_four_input_sets_up_with_four_named_sources(hass: HomeAssistant) -
         result["flow_id"],
         user_input={"device_profile": FOUR_INPUT_NAME, CONF_PORT: "demo"},
     )
-    await hass.async_block_till_done()
+    result = await finish_names(hass, result)
     assert result["type"].value == "create_entry", result
     entry = result["result"]
     assert entry.state is ConfigEntryState.LOADED

@@ -42,18 +42,22 @@ If the setup form is already open, skip to step 3.
     ![The setup form](../assets/screenshots/setup-step1-x86i.png){ width="420" }
 
     - **Device**: choose your amplifier's model from the list.
-    - **Connection**: the USB adapter. Home Assistant usually lists it under
-      *Detected locally*. It looks like `/dev/serial/by-id/usb-FTDI_...`. See
+    - **Connection**: pick the USB adapter from the list. It looks like
+      `/dev/serial/by-id/usb-FTDI_...`. See
       [Finding the connection](#finding-the-connection).
 
 4. Click **Submit**.
+5. Name your rooms and inputs, such as *Kitchen* and *Turntable*, and click **Submit**.
+   You can skip this and [name them later](../configuration.md#rename-zones-and-sources).
 
-Each zone now appears in Home Assistant. Next, give the zones proper names: see
-[Names and settings](../configuration.md).
+    ![Naming the rooms and inputs](../assets/screenshots/setup-names.png){ width="420" }
+
+Each zone now appears in Home Assistant.
+
+If your model isn't listed, see [Supported models](../supported-models.md).
 
 !!! tip "Try it without the amplifier"
-    Type **`demo`** in **Connection** to get a pretend amplifier. Everything works the
-    same, so you can set up your dashboard first. Later,
+    In **Connection**, pick **Demo (no hardware needed)**. Everything works the same, so you can set up your dashboard first. Later,
     [change the connection](../configuration.md#change-the-connection) to the real one.
 
 ## Finding the connection

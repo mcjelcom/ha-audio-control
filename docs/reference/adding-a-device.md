@@ -140,6 +140,8 @@ features:
 | `threshold` | True if value != `off_value` | `25` != 62 → True (power on) |
 | `equals` | True if value == `mute_value` | `62` == 62 → True (muted) |
 | `string` | Keep as string | `"cd"` → `"cd"` |
+| `string_not` | True unless the value is `off_value` | `"play"` != `"off"` → True (power on) |
+| `source_name` | Input name → input number, using `sources.command_map` | `"cd"` → 2 |
 
 Add `offset: -7` to shift raw values (e.g., Xantech bass 0-14 → -7 to +7).
 
@@ -148,6 +150,28 @@ Some devices encode a cut as base + magnitude (AMC XOir: `22` = −2 dB). For th
 For JSON profiles, `scope: device` on a `response.mappings` entry marks a reply that describes the whole unit (RTI `set_powerstate`): it is applied to every zone.
 
 Add `skip_values: [0]` to ignore raw values that carry no state for that key — e.g. AMC reports `SRC00` for an OFF zone, which must not become "Source 0" (power still reads the same field via `threshold`).
+
+### One setting per reply
+
+Some devices report one setting at a time (`Main.Power=On`, then `Main.Volume=-30`). Name the setting `field` in the pattern, and add `when` to each mapping so that it reads only its own replies. List the extra queries in `poll`; they're sent after `status` on every poll:
+
+```yaml
+commands:
+  status:        "Main.Power?"
+  volume_status: "Main.Volume?"
+poll: [volume_status]
+
+response:
+  status_pattern: "Main\\.(?P<field>\\w+)=(?P<value>.+)"
+  mapping:
+    power:  {field: value, when: Power, type: string_bool, on_value: "On"}
+    volume: {field: value, when: Volume, type: signed_int}
+```
+
+### Other reply options
+
+- `digits: 2` keeps the first two digits of an `int` (Marantz sends 50.5 as `505`).
+- `error_pattern` is a regular expression for errors that carry a reason, such as `^ER\\b`. For a fixed error text, `error_response` is enough.
 
 Make fields that a device sometimes omits **optional** in the pattern, e.g. `(?:,GRP(?P<group>\\d))?` — an optional group that doesn't match is skipped, not mapped to a default. Base patterns on replies captured from real hardware: the AMC manual shows `,GRP` in the tone reply, but a real X86i leaves it out.
 

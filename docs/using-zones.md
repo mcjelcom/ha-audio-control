@@ -11,8 +11,9 @@ Go to **Settings → Devices & services → Audio Control →** your amplifier.
 ![The amplifier's device page](assets/screenshots/device-page.png)
 
 - **Controls**: every zone, with a power button.
-- **Diagnostic → Connection**: shows **Connected** when Home Assistant can talk to the
-  amplifier. If it says *Disconnected*, see [Help and troubleshooting](troubleshooting.md).
+- **Diagnostic → Connection**: shows **Connected** while the amplifier answers. If it's
+  switched off or the cable is loose, it changes to *Disconnected* after about 3
+  minutes: see [Help and troubleshooting](troubleshooting.md).
 
 ## Control a zone
 

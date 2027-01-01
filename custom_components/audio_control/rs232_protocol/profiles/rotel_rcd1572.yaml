@@ -36,8 +36,10 @@ response:
   mapping:
     power:
       field: "transport"
-      type: "threshold"
-      off_value: "stop"
+      # Stopped is not off; it says nothing about power.
+      type: "string_not"
+      off_value: "off"
+      skip_values: ["stop", "close"]
     transport:
       field: "transport"
       type: "string"

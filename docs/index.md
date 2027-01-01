@@ -25,7 +25,7 @@ Home Assistant talks to your amplifier through its **RS-232 control port**, a sm
 - **Stay in sync**: changes made on the amplifier's keypads appear in Home Assistant.
 - **Start with a ready-made dashboard and automations**. See [Ready-made dashboard](dashboard.md) and [ready-made automations](services.md#ready-made-automations-blueprints).
 - **Connect by RS232 or your network**. See [Network connections](reference/network-transport.md).
-- **Try it first** with a pretend amplifier: type `demo` as the connection.
+- **Try it first** with a pretend amplifier: pick **Demo** as the connection.
 - **Add an amplifier that isn't listed**. See [Adding a device](reference/adding-a-device.md).
 - **Keep it local**: Audio Control talks only to your amplifier, never to the internet.
 - **Install your way**: Home Assistant OS or balena. See [Choose how to install](getting-started/choose-install.md).

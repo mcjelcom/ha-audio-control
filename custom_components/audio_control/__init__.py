@@ -103,6 +103,10 @@ async def async_setup_entry(
         raise ConfigEntryNotReady(msg) from err
 
     entry.runtime_data = manager
+    # HA runs this when a later setup step fails too; without it the open port
+    # outlived the failed entry and blocked the retry. A second call is a no-op.
+    entry.async_on_unload(manager.async_disconnect)
+    manager.set_auth_failed_callback(lambda: entry.async_start_reauth(hass))
 
     # Listen for options updates (zone/source name changes)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
@@ -129,7 +133,7 @@ async def async_setup_entry(
     # the media_player platform has been forwarded. Reading the live registry
     # here avoids the .storage flush delay (10s running / 180s at startup) that
     # makes the boot-time generator race against HA.
-    await async_write_dashboard(hass, entry)
+    await async_write_dashboard(hass)
 
     return True
 
@@ -155,11 +159,8 @@ async def async_unload_entry(
 async def async_remove_entry(
     hass: HomeAssistant, entry: AudioControlConfigEntry
 ) -> None:
-    """Clean up when a config entry is removed.
-
-    Currently no persistent data to clean, but this hook ensures proper
-    lifecycle handling if we add stored state in the future.
-    """
+    """Take a removed amplifier's rooms off the dashboard."""
+    await async_write_dashboard(hass)
     _LOGGER.debug("Removed Audio Control entry: %s", entry.title)
 
 

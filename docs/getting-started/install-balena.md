@@ -51,7 +51,7 @@ already installed.
 ## Your Audio Control dashboard
 
 The **Audio Control** dashboard in the sidebar fills in when you add your amplifier: one
-card per zone, plus **All Off** and **Group** buttons. It follows zone renames.
+card per zone, plus **All off**, **(first input) everywhere**, and **Ungroup** buttons. It follows zone renames.
 
 ![The Audio Control dashboard](../assets/screenshots/balena-dashboard.png)
 

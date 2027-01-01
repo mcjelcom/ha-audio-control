@@ -554,6 +554,8 @@ class BinaryProtocolEngine(BaseProtocolEngine):
         while pos < len(buffer):
             # Find the start sequence (may be multiple bytes)
             if not buffer.startswith(self._start_bytes, pos):
+                if self._start_bytes.startswith(buffer[pos:]):
+                    break  # the rest of the start sequence is still to come
                 pos += 1
                 continue
 
@@ -626,11 +628,9 @@ class BinaryProtocolEngine(BaseProtocolEngine):
         while pos < len(buffer):
             # Find the start sequence (may be multiple bytes)
             if not buffer.startswith(self._start_bytes, pos):
-                # Skip XON/XOFF flow control bytes
-                if buffer[pos] in (self.xon_byte, self.xoff_byte):
-                    pos += 1
-                    continue
-                pos += 1
+                if self._start_bytes.startswith(buffer[pos:]):
+                    break  # the rest of the start sequence is still to come
+                pos += 1  # noise, or an XON/XOFF flow control byte
                 continue
 
             # Need at least start + length

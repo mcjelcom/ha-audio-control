@@ -36,7 +36,8 @@ commands:
   prev_track:  "track_back"
 
 response:
-  status_pattern: "power=(?P<power>on|standby),source=(?P<source>\\w+),volume=(?P<volume>\\d{2}),mute=(?P<mute>on|off)"
+  # Any subset of the settings: one combined line, or one setting per reply.
+  status_pattern: "^(?=\\w)(?:power=(?P<power>on|standby))?,?(?:source=(?P<source>\\w+))?,?(?:volume=(?P<volume>\\d{2}))?,?(?:mute=(?P<mute>on|off))?$"
   error_response: "Command Error"
 
   mapping:
@@ -58,7 +59,7 @@ response:
       inverted: false
     source:
       field: "source"
-      type: "string"
+      type: "source_name"
 
 volume:
   min: 0

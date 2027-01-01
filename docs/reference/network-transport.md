@@ -1,17 +1,14 @@
-# Network Transport (`socket://` and `rfc2217://`)
+# Network Transport (`socket://`)
 
 ![Network connection options](../assets/diagrams/network.svg)
 
 The integration's **Connection** field accepts a network URL as well as a local device
-path. No profile changes are needed: `pyserial-asyncio-fast` resolves URL
-schemes natively, so the protocol layer is unchanged and every bundled profile
-works over the network.
+path. No profile changes are needed: every bundled profile works over the network.
 
 | Port value | Transport |
 |---|---|
 | `/dev/ttyUSB0` | Local serial device |
 | `socket://host:port` | Raw TCP — most serial-to-Ethernet gateways, and amplifiers with native IP control |
-| `rfc2217://host:port` | RFC 2217 (Telnet COM port control) — gateways that negotiate baud rate over the link |
 | `demo` | No hardware; simulated responses |
 
 Because the wire protocol is identical, an amplifier reached over TCP behaves
@@ -32,7 +29,9 @@ Several supported amplifiers accept the same command set over TCP:
 
 Any transparent TCP bridge works — Global Caché iTach, USR-TCP232, Moxa NPort,
 ser2net on a Raspberry Pi. Configure the gateway for the profile's serial
-settings (the AMC X-Series uses 38400 8N1) and point the Port field at it.
+settings (the AMC X-Series uses 38400 8N1) and enter its address in **Connection**.
+
+`rfc2217://` isn't supported. Switch the gateway to raw TCP mode and use `socket://`.
 
 ## Verifying a setup without a gateway
 
@@ -55,7 +54,7 @@ socat -d TCP-LISTEN:4001,reuseaddr,fork \
 #    Expect a status reply, e.g. #ZN01,SRC00,GRP0,VOL-62
 printf '*ZN01STA00\r' | socat - TCP:127.0.0.1:4001,crnl
 
-# 4. Add a second Audio Control entry with Port = socket://127.0.0.1:4001
+# 4. Add a second Audio Control entry with Connection = socket://127.0.0.1:4001
 ```
 
 Afterwards, delete the test entry, stop `socat`, and re-enable the original

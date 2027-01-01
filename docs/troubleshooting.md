@@ -14,10 +14,22 @@
 
 ### Connection shows *Disconnected*
 
+The amplifier hasn't answered for about 3 minutes, or the adapter is unplugged.
+
 - Do the quick checks.
 - Try the other cable type: add or remove a **null-modem adapter**. The AMC X86i needs
   **straight-through**.
 - Replug the USB adapter and restart Home Assistant.
+
+### "Can't open this connection"
+
+The message names the cause:
+
+| It says | Do this |
+|---|---|
+| *No such file or directory* | The adapter is unplugged, or moved. Pick it from the list again. |
+| *Permission denied* or *busy* | Another program uses the adapter. Close it. |
+| *Connection refused* or *timed out* | Check the address and port of the network adapter. |
 
 ### The adapter isn't listed
 

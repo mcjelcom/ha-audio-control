@@ -40,7 +40,8 @@ async def async_setup_entry(
 class AudioControlConnectionSensor(AudioControlEntity, BinarySensorEntity):
     """Binary sensor showing device connection status.
 
-    ON = connected, OFF = disconnected.
+    ON = the device answers. OFF = the port is closed, or the port is open but
+    the device has been silent for several polls (switched off, wrong cable).
     Provides history graph of connection stability.
     """
 
@@ -56,8 +57,8 @@ class AudioControlConnectionSensor(AudioControlEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        """Return True if connection is active."""
-        return self._manager.connected
+        """Return True while the device answers over an open connection."""
+        return self._manager.responding
 
     @property
     def available(self) -> bool:

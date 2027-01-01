@@ -32,6 +32,8 @@ from custom_components.audio_control.config_flow import (
 )
 from custom_components.audio_control.const import DOMAIN
 
+from .flows import open_page
+
 COMPONENT = Path("custom_components/audio_control")
 LABEL_FILES = {
     "strings.json": COMPONENT / "strings.json",
@@ -52,9 +54,11 @@ def _enable_custom_integrations(enable_custom_integrations: None) -> None:
 
 
 def option_labels(path: Path) -> dict[str, str]:
-    """The `data` labels of the options flow's init step."""
+    """Labels of both rename pages. The setup page must carry the same ones."""
     data: dict[str, Any] = json.loads(path.read_text())
-    labels: dict[str, str] = data["options"]["step"]["init"]["data"]
+    steps = data["options"]["step"]
+    labels: dict[str, str] = {**steps["zones"]["data"], **steps["inputs"]["data"]}
+    assert data["config"]["step"]["names"]["data"] == labels
     return labels
 
 
@@ -75,10 +79,12 @@ async def form_field_keys(
         version=3,
     )
     entry.add_to_hass(hass)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.FORM
-    keys = [str(marker.schema) for marker in result["data_schema"].schema]
-    await hass.config_entries.options.async_configure(result["flow_id"], {})
+    keys: list[str] = []
+    for page in ("zones", "inputs") if sources > 1 else ("zones",):
+        result = await open_page(hass, entry, page)
+        assert result["type"] is FlowResultType.FORM
+        keys += [str(marker.schema) for marker in result["data_schema"].schema]
+        hass.config_entries.options.async_abort(result["flow_id"])
     return keys
 
 

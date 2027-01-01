@@ -28,6 +28,8 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.audio_control import config_flow as cf
 from custom_components.audio_control.const import DOMAIN
 
+from .flows import finish_names
+
 # Reuse the symbol config_flow itself resolved. HA 2025.x moved UsbServiceInfo to
 # helpers.service_info.usb; importing it directly here would duplicate that
 # version fallback and could drift from what the code under test actually uses.
@@ -349,6 +351,7 @@ async def test_custom_wizard_warns_but_proceeds_on_a_bad_port(
                 "error_response": "?",
             },
         )
+        result = await finish_names(hass, result)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["port"] == "/dev/ttyUSB0"
 

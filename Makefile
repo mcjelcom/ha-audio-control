@@ -19,8 +19,8 @@ format-check:  ## ruff format --check
 typecheck:  ## mypy --strict
 	.venv/bin/python -m mypy --strict custom_components/audio_control/
 
-test:  ## pytest
-	.venv/bin/python -m pytest tests/ -q
+test:  ## pytest, every line covered
+	.venv/bin/python -m pytest tests/ -q --cov
 
 ci: lint format-check typecheck test  ## Full gate
 	@echo "\n✅ All checks passed"

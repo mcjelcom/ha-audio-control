@@ -59,11 +59,11 @@ def test_31028_has_two_bus_line_sources() -> None:
 
 
 def test_31028_uses_input_select_command() -> None:
-    """Input select is IS0/IS1, not the invented SS command."""
+    """Input select is IS0/IS1 for inputs 1 and 2, not the invented SS command."""
     engine = create_engine(load("monoprice_31028"))
     # Single-digit zone (unlike the unit-prefixed 10761), so zone 1 -> "!1IS...".
-    assert engine.format_command("source_set", zone=1, source=1) == "!1IS1+"
-    assert engine.format_command("source_set", zone=3, source=0) == "!3IS0+"
+    assert engine.format_command("source_set", zone=1, source=1) == "!1IS0+"
+    assert engine.format_command("source_set", zone=3, source=2) == "!3IS1+"
 
 
 def test_31028_bass_offset_encoded() -> None:

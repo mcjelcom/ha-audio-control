@@ -41,7 +41,7 @@ commands:
   mute_on:     "{zone:1d}MU1"
   mute_off:    "{zone:1d}MU0"
   # Input select: 0 = BUS, 1 = LINE.
-  source_set:  "{zone:1d}IS{source:1d}"
+  source_set:  "{zone:1d}IS{source_name}"
   bass_set:    "{zone:1d}BS{level:02d}"
   treble_set:  "{zone:1d}TR{level:02d}"
   balance_set: "{zone:1d}BA{level:02d}"
@@ -71,6 +71,7 @@ response:
     source:
       field: "source"
       type: "int"
+      offset: 1        # wire 0/1 = input 1/2
     # Wire 0-14 maps to -14..+14 dB in 2 dB steps (0=-14, 7=flat, 14=+14).
     # The offset here is in wire units, so the engine's offset encoding treats
     # `level` as a step number rather than dB. See tone_step_db below.
@@ -98,6 +99,9 @@ sources:
   names:
     1: "BUS"
     2: "LINE"
+  command_map:
+    1: "0"
+    2: "1"
 
 # Offset-encoded tone (wire 0..14, offset -7): every step -7..+7 is valid.
 tone:

@@ -45,6 +45,8 @@ class ProtocolEngine(BaseProtocolEngine):
         self._zone_prefix_locked: bool = False
 
         # Compile response patterns
+        error_pattern = self._response_cfg.get("error_pattern")
+        self._error_re = re.compile(error_pattern) if error_pattern else None
         self._status_re: re.Pattern[str] | None = None
         self._tone_re: re.Pattern[str] | None = None
         self._global_patterns: dict[str, re.Pattern[str] | str] = {}
@@ -264,6 +266,13 @@ class ProtocolEngine(BaseProtocolEngine):
         if self._zone_prefix and "{zp}" in template:
             kwargs.setdefault("zp", self._zone_prefix)
 
+        # Devices that take an input NAME ("cd") or their own numbering.
+        if "source" in kwargs:
+            number = kwargs["source"]
+            kwargs.setdefault(
+                "source_name", self.source_command_map.get(number, str(number))
+            )
+
         # Tone controls: convert a signed level to the encoding this template
         # expects. Callers pass the true signed value (e.g. -8); templates using
         # {sign} want the magnitude alongside it, while offset-encoded devices
@@ -334,10 +343,9 @@ class ProtocolEngine(BaseProtocolEngine):
         mapping = self._mapping.get(state_key) or {}
         offset = mapping.get("offset")
         if offset is None:
-            # No offset declared: the template cannot represent a sign at all,
-            # so only the magnitude can be sent. Boost and cut are
-            # indistinguishable on these profiles until an offset is added.
-            result["level"] = abs(level)
+            # No offset declared: the template cannot represent a cut, and its
+            # magnitude would be a boost, so a cut is sent as flat.
+            result["level"] = max(level, 0)
             return result
 
         # Decoding is `wire + offset`, so encoding is `level - offset`.
@@ -384,6 +392,11 @@ class ProtocolEngine(BaseProtocolEngine):
         # state for commands the device actually accepted.
         error_token = self.error_response
         if error_token and line == error_token:
+            return {"error": True}
+
+        # `error_pattern`: for devices whose errors carry a reason after the code
+        # (Oppo "ER INVALID"), which an exact match can never catch.
+        if self._error_re and self._error_re.search(line):
             return {"error": True}
 
         # Check global patterns
@@ -438,6 +451,15 @@ class ProtocolEngine(BaseProtocolEngine):
                 continue
 
             raw_value = raw_groups[field]
+            # `when`: this mapping only applies to replies about that setting.
+            # Devices that send one setting per reply (NAD `Main.Volume=-30`)
+            # reuse a single `value` group for all of them; without this, every
+            # volume reply was also read as "power is not On" -> zone off.
+            when = mapping.get("when")
+            if when is not None and str(raw_groups.get("field", "")).lower() != (
+                str(when).lower()
+            ):
+                continue
             # An optional group that did not participate in the match is None.
             # Skip it: mapping it would turn "absent" into a value -- e.g. the
             # X86i's tone reply omits ,GRP, and a bool mapping of None would
@@ -452,43 +474,61 @@ class ProtocolEngine(BaseProtocolEngine):
             skip = mapping.get("skip_values")
             if skip and _same_number(raw_value, skip):
                 continue
-            map_type = mapping.get("type", "int")
-
             try:
-                if map_type == "int":
-                    value = int(raw_value)
-                    offset = mapping.get("offset", 0)
-                    result[state_key] = value + offset
-                elif map_type == "signed_int":
-                    value = int(raw_value)
-                    negative_base = mapping.get("negative_base")
-                    if negative_base is not None and value >= int(negative_base):
-                        value = int(negative_base) - value  # 22 -> -2
-                    result[state_key] = value
-                elif map_type == "string":
-                    result[state_key] = raw_value
-                elif map_type == "bool":
-                    on_value = str(mapping.get("on_value", "1"))
-                    result[state_key] = raw_value == on_value
-                elif map_type == "string_bool":
-                    on_value = mapping.get("on_value", "ON")
-                    result[state_key] = raw_value == on_value
-                elif map_type == "threshold":
-                    off_value = mapping.get("off_value", 0)
-                    result[state_key] = int(raw_value) != off_value
-                elif map_type == "equals":
-                    mute_value = mapping.get("mute_value", 0)
-                    result[state_key] = int(raw_value) == mute_value
-            except (ValueError, TypeError) as err:
+                value = self._convert(raw_value, mapping)
+            except (ValueError, TypeError, OverflowError) as err:
                 _LOGGER.debug(
-                    "Skipping field '%s' (type=%s): cannot convert '%s': %s",
+                    "Skipping field '%s': cannot convert '%s': %s",
                     state_key,
-                    map_type,
                     raw_value,
                     err,
                 )
+                continue
+            if value is not None:
+                result[state_key] = value
 
         return result
+
+    def _convert(self, raw: str, mapping: dict[str, Any]) -> Any:
+        """Turn one reply group into a state value; None means "no information"."""
+        map_type = mapping.get("type", "int")
+        if map_type == "int":
+            # `digits`: keep only the leading digits (Marantz sends half steps
+            # as a third digit: MV505 is 50.5, not 505).
+            digits = mapping.get("digits")
+            return int(raw[: int(digits)] if digits else raw) + mapping.get("offset", 0)
+        if map_type == "signed_int":
+            # Yamaha reports dB with a decimal ("-30.0").
+            value = round(float(raw))
+            negative_base = mapping.get("negative_base")
+            if negative_base is not None and value >= int(negative_base):
+                value = int(negative_base) - value  # 22 -> -2
+            return value
+        if map_type == "threshold":
+            return int(raw) != mapping.get("off_value", 0)
+        if map_type == "equals":
+            return int(raw) == mapping.get("mute_value", 0)
+        text_types: dict[str, Any] = {
+            "source_name": lambda: self._source_number(raw),
+            "string": lambda: raw,
+            "string_not": lambda: raw != str(mapping.get("off_value")),
+            "bool": lambda: raw == str(mapping.get("on_value", "1")),
+            "string_bool": lambda: raw == mapping.get("on_value", "ON"),
+        }
+        convert = text_types.get(map_type)
+        return convert() if convert else None
+
+    def _source_number(self, name: str) -> int | None:
+        """Input number for a name the device reports, or None if unknown.
+
+        State holds numbers; storing the device's own word ("cd") showed an input
+        that is not in the source list and broke linked-streamer matching.
+        """
+        wanted = name.strip().lower()
+        for number, command in self.source_command_map.items():
+            if str(command).lower() == wanted:
+                return number
+        return None
 
     # ─── Volume Conversion ───────────────────────────────────────────────────
     #

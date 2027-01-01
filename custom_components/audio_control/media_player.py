@@ -314,6 +314,21 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
     def _state_updated(self) -> None:
         self.async_write_ha_state()
 
+    def _command_failed(self, command: str) -> HomeAssistantError:
+        """The error shown when the device does not confirm a command.
+
+        Without it a failed tap just flipped back with no explanation, and an
+        automation carried on as if it had worked.
+        """
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_failed",
+            translation_placeholders={
+                "command": command,
+                "zone": str(self._zone_num),
+            },
+        )
+
     async def async_turn_on(self) -> None:
         zone_state = self._zone
         if zone_state is None:
@@ -333,6 +348,7 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
             self._manager.rollback_zone_power(
                 self._zone_num, prev_power, prev_mute, prev_vol, prev_known
             )
+            raise self._command_failed("turn_on")
 
     async def async_turn_off(self) -> None:
         zone_state = self._zone
@@ -353,6 +369,7 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
             self._manager.rollback_zone_power(
                 self._zone_num, prev_power, prev_mute, prev_vol, prev_known
             )
+            raise self._command_failed("turn_off")
 
     async def async_set_volume_level(self, volume: float) -> None:
         """Set volume level, rollback on failure."""
@@ -374,6 +391,7 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
         if not success:
             z.volume = prev_vol
             self._manager.notify_zone_update(self._zone_num)
+            raise self._command_failed("volume_set")
 
     async def async_volume_up(self) -> None:
         """Step volume up, with the same optimistic update as every other path."""
@@ -412,9 +430,9 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
 
         success = await self._manager.async_send_command(command, zone=self._zone_num)
         if not success:
-            _LOGGER.warning("Failed %s for zone %d", command, self._zone_num)
             zone.volume = prev_vol
             self._manager.notify_zone_update(self._zone_num)
+            raise self._command_failed(command)
 
     async def async_mute_volume(self, mute: bool) -> None:
         """Mute or unmute, rollback on failure."""
@@ -434,6 +452,7 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
         if not success:
             z.mute = prev_mute
             self._manager.notify_zone_update(self._zone_num)
+            raise self._command_failed("volume_mute")
 
     def _source_number(self, source: str) -> int | None:
         """Resolve a UI source label back to its 1-based index.
@@ -498,14 +517,7 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
         if not success:
             z.source = prev_source
             self._manager.notify_zone_update(self._zone_num)
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_failed",
-                translation_placeholders={
-                    "command": "select_source",
-                    "zone": str(self._zone_num),
-                },
-            )
+            raise self._command_failed("select_source")
 
     # --- Transport Controls (for CD/DVD/Blu-ray players) --------------------
 
@@ -513,19 +525,19 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
         """Send play command."""
         success = await self._manager.async_send_command("play", zone=self._zone_num)
         if not success:
-            _LOGGER.warning("Failed play for zone %d", self._zone_num)
+            raise self._command_failed("play")
 
     async def async_media_pause(self) -> None:
         """Send pause command."""
         success = await self._manager.async_send_command("pause", zone=self._zone_num)
         if not success:
-            _LOGGER.warning("Failed pause for zone %d", self._zone_num)
+            raise self._command_failed("pause")
 
     async def async_media_stop(self) -> None:
         """Send stop command."""
         success = await self._manager.async_send_command("stop", zone=self._zone_num)
         if not success:
-            _LOGGER.warning("Failed stop for zone %d", self._zone_num)
+            raise self._command_failed("stop")
 
     async def async_media_next_track(self) -> None:
         """Send next track command."""
@@ -533,7 +545,7 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
             "next_track", zone=self._zone_num
         )
         if not success:
-            _LOGGER.warning("Failed next_track for zone %d", self._zone_num)
+            raise self._command_failed("next_track")
 
     async def async_media_previous_track(self) -> None:
         """Send previous track command."""
@@ -541,4 +553,4 @@ class AudioControlZone(AudioControlEntity, MediaPlayerEntity):
             "prev_track", zone=self._zone_num
         )
         if not success:
-            _LOGGER.warning("Failed prev_track for zone %d", self._zone_num)
+            raise self._command_failed("prev_track")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -28,7 +29,6 @@ from pytest_homeassistant.common import (
 
 from custom_components.audio_control import streamer_link
 from custom_components.audio_control.const import (
-    CONF_SETUP_STREAMERS,
     CONF_SOURCE_NAMES,
     CONF_STREAMERS,
     DOMAIN,
@@ -38,6 +38,8 @@ from custom_components.audio_control.streamer_link import (
     StreamerLinker,
     links_from_options,
 )
+
+from .flows import link_streamer, open_page, submit_page
 
 AMC = "AMC X86 / X86i"
 STREAMER = "media_player.kitchen_cast"
@@ -332,35 +334,17 @@ async def test_combined_volume_goes_to_the_zone(hass: HomeAssistant) -> None:
 # -- options flow ----------------------------------------------------------------
 
 
-async def _init_form(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, Any]:
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "init"
-    return dict(result)
-
-
-async def test_options_without_checkbox_saves_as_before(hass: HomeAssistant) -> None:
+async def test_renaming_rooms_keeps_the_links(hass: HomeAssistant) -> None:
     entry = await setup(hass, LINK)
-    flow = await _init_form(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {"zone_1": "Kitchen"}
-    )
+    result = await submit_page(hass, entry, "zones", {"zone_1": "Kitchen"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options[CONF_STREAMERS] == LINK  # links kept
-    assert CONF_SETUP_STREAMERS not in entry.options
+    assert entry.options[CONF_STREAMERS] == LINK
 
 
-async def test_options_streamers_step_saves_links(hass: HomeAssistant) -> None:
+async def test_options_streamer_page_saves_a_link(hass: HomeAssistant) -> None:
     entry = await setup(hass)
-    flow = await _init_form(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {CONF_SETUP_STREAMERS: True}
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "streamers"
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"streamer_2": STREAMER, "streamer_2_input": "3", "streamer_2_off": 10},
+    result = await link_streamer(
+        hass, entry, 2, {"streamer": STREAMER, "streamer_input": "3", "auto_off": 10}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_STREAMERS] == {
@@ -368,30 +352,40 @@ async def test_options_streamers_step_saves_links(hass: HomeAssistant) -> None:
     }
 
 
+async def test_options_clearing_the_streamer_unlinks_only_that_room(
+    hass: HomeAssistant,
+) -> None:
+    other = {"entity_id": "media_player.other", "source": 2, "auto_off_minutes": 0}
+    entry = await setup(hass, {**LINK, "2": other})
+    await link_streamer(hass, entry, 1, {"streamer_input": "3"})
+    assert entry.options[CONF_STREAMERS] == {"2": other}
+
+
+async def test_options_room_picker_shows_what_is_linked(hass: HomeAssistant) -> None:
+    entry = await setup(hass, LINK)
+    streamer(hass, "idle")
+    result = await open_page(hass, entry, "streamers")
+    marker = next(iter(result["data_schema"].schema))
+    labels = [
+        o["label"] for o in result["data_schema"].schema[marker].config["options"]
+    ]
+    assert "Streamer)" in labels[0]
+    assert labels[1].endswith("no streamer")
+
+
 async def test_options_rejects_a_zone_as_streamer(hass: HomeAssistant) -> None:
     entry = await setup(hass)
-    flow = await _init_form(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {CONF_SETUP_STREAMERS: True}
-    )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"streamer_1": zone_id(hass, entry, 2), "streamer_1_input": "3"},
+    result = await link_streamer(
+        hass, entry, 1, {"streamer": zone_id(hass, entry, 2), "streamer_input": "3"}
     )
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"streamer_1": "streamer_is_zone"}
+    assert result["errors"] == {"streamer": "streamer_is_zone"}
 
 
 async def test_options_requires_an_input(hass: HomeAssistant) -> None:
     entry = await setup(hass)
-    flow = await _init_form(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {CONF_SETUP_STREAMERS: True}
-    )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"streamer_1": STREAMER}
-    )
-    assert result["errors"] == {"streamer_1_input": "input_required"}
+    result = await link_streamer(hass, entry, 1, {"streamer": STREAMER})
+    assert result["errors"] == {"streamer_input": "input_required"}
 
 
 def test_malformed_links_are_ignored() -> None:
@@ -581,38 +575,27 @@ async def test_amp_without_power_command_still_gets_its_input(
 
 async def test_options_error_keeps_what_was_typed(hass: HomeAssistant) -> None:
     entry = await setup(hass)
-    flow = await _init_form(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {CONF_SETUP_STREAMERS: True}
+    zone_2 = zone_id(hass, entry, 2)
+    result = await link_streamer(
+        hass, entry, 1, {"streamer": zone_2, "streamer_input": "3", "auto_off": 7}
     )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "streamer_1": zone_id(hass, entry, 2),
-            "streamer_1_input": "3",
-            "streamer_2": STREAMER,
-            "streamer_2_input": "3",
-        },
-    )
-    assert result["errors"] == {"streamer_1": "streamer_is_zone"}
     suggested = {
         str(k): (k.description or {}).get("suggested_value")
         for k in result["data_schema"].schema
     }
-    assert suggested["streamer_2"] == STREAMER
-    assert suggested["streamer_2_input"] == "3"
+    assert suggested == {"streamer": zone_2, "streamer_input": "3", "auto_off": 7}
 
 
-async def test_options_rejects_a_shared_input_name(hass: HomeAssistant) -> None:
-    entry = await setup(hass, names={**NAMES, "5": "Streamer"})
-    flow = await _init_form(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {CONF_SETUP_STREAMERS: True}
+@pytest.mark.parametrize("name", ["Streamer", "streamer"])
+async def test_options_rejects_a_shared_input_name(
+    hass: HomeAssistant, name: str
+) -> None:
+    """Names are compared without case, like source selection does."""
+    entry = await setup(hass, names={**NAMES, "5": name})
+    result = await link_streamer(
+        hass, entry, 1, {"streamer": STREAMER, "streamer_input": "3"}
     )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"streamer_1": STREAMER, "streamer_1_input": "3"}
-    )
-    assert result["errors"] == {"streamer_1_input": "input_name_not_unique"}
+    assert result["errors"] == {"streamer_input": "input_name_not_unique"}
 
 
 async def test_combined_turn_off_sends_nothing_to_the_streamer(
@@ -754,18 +737,6 @@ async def test_combined_turn_on_without_power_command_sends_no_power(
     assert entry.runtime_data.zones[1].source == 2
 
 
-async def test_input_names_compared_without_case(hass: HomeAssistant) -> None:
-    entry = await setup(hass, names={**NAMES, "5": "streamer"})
-    flow = await _init_form(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {CONF_SETUP_STREAMERS: True}
-    )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"streamer_1": STREAMER, "streamer_1_input": "3"}
-    )
-    assert result["errors"] == {"streamer_1_input": "input_name_not_unique"}
-
-
 def test_links_with_a_shared_input_name_are_ignored_at_runtime() -> None:
     names = {1: "TV", 2: "Streamer", 3: "streamer"}
     links = links_from_options(
@@ -860,13 +831,14 @@ async def test_renaming_a_linked_input_to_a_shared_name_is_refused(
     hass: HomeAssistant,
 ) -> None:
     entry = await setup(hass, LINK)
-    flow = await _init_form(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        flow["flow_id"],
-        {"source_5": "streamer"},  # input 3 is "Streamer"
-    )
+    result = await submit_page(
+        hass, entry, "inputs", {"source_5": "streamer"}
+    )  # input 3 is "Streamer"
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"source_3": "input_name_not_unique"}
+    assert result["errors"] == {
+        "source_3": "input_name_not_unique",
+        "source_5": "input_name_not_unique",
+    }
 
 
 async def test_an_invalid_link_keeps_its_player(hass: HomeAssistant) -> None:
@@ -988,11 +960,11 @@ async def test_rename_page_tolerates_malformed_stored_links(
     hass: HomeAssistant,
 ) -> None:
     entry = await setup(hass, {"1": "garbage", **LINK})
-    flow = await _init_form(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {"zone_1": "Kitchen"}
-    )
+    result = await submit_page(hass, entry, "zones", {"zone_1": "Kitchen"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    result = await open_page(hass, entry, "streamers")
+    assert result["type"] is FlowResultType.FORM
 
 
 # -- final review (2026-11-29) ---------------------------------------------------
@@ -1052,3 +1024,193 @@ async def test_music_right_after_an_announcement_still_starts(
     CLOCK.advance(1)
     await play(hass, media_content_id="spotify:track:x")
     assert zone(hass, entry) == ("on", "Streamer")
+
+
+# -- timing and failure edges ----------------------------------------------------
+
+
+def _linker_of(hass: HomeAssistant, entry: MockConfigEntry) -> StreamerLinker:
+    names = {int(k): v for k, v in NAMES.items()}
+    return StreamerLinker(hass, entry, names, num_sources=8, num_zones=6)
+
+
+def test_links_that_are_not_a_mapping_are_ignored() -> None:
+    assert links_from_options({CONF_STREAMERS: ["x"]}) == {}
+    assert streamer_link.is_announcement(None) is False
+
+
+async def test_unreadable_features_mean_no_features(hass: HomeAssistant) -> None:
+    hass.states.async_set("media_player.odd", "on", {"supported_features": "many"})
+    state = hass.states.get("media_player.odd")
+    assert state is not None
+    assert streamer_link.features_of(state) == 0
+
+
+async def test_one_of_our_own_zones_is_not_a_streamer(hass: HomeAssistant) -> None:
+    """Zone 1 fed by zone 2 would loop."""
+    entry = await setup(hass)
+    own = {"1": {"entity_id": zone_id(hass, entry, 2), "source": 3}}
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_STREAMERS: own}
+    )
+    assert _linker_of(hass, entry).links == {}
+
+
+async def test_follow_waits_for_an_amp_that_is_reconnecting(
+    hass: HomeAssistant,
+) -> None:
+    entry = await setup(hass, LINK)
+    zid = zone_id(hass, entry)
+    before = hass.states.get(zid)
+    assert before is not None
+    hass.states.async_set(zid, "unavailable")
+    await hass.async_block_till_done()
+    await play(hass)
+    assert entry.runtime_data.zones[1].power is False
+    hass.states.async_set(zid, before.state, before.attributes)
+    await hass.async_block_till_done()
+    assert zone(hass, entry) == ("on", "Streamer")
+
+
+async def test_amp_back_during_the_start_delay_still_follows(
+    hass: HomeAssistant,
+) -> None:
+    """The zone coming back is not the user changing it."""
+    entry = await setup(hass, LINK)
+    zid = zone_id(hass, entry)
+    before = hass.states.get(zid)
+    assert before is not None
+    hass.states.async_set(zid, "unavailable")
+    streamer(hass, "playing")
+    await hass.async_block_till_done()
+    hass.states.async_set(zid, before.state, before.attributes)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + START_DELAY * 2)
+    await hass.async_block_till_done()
+    assert zone(hass, entry) == ("on", "Streamer")
+
+
+async def test_auto_off_armed_while_the_amp_was_away(hass: HomeAssistant) -> None:
+    entry = await setup(hass, LINK_OFF5)
+    await play(hass)
+    zid = zone_id(hass, entry)
+    before = hass.states.get(zid)
+    assert before is not None
+    hass.states.async_set(zid, "unavailable")
+    streamer(hass, "paused")
+    await hass.async_block_till_done()
+    hass.states.async_set(zid, before.state, before.attributes)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
+    await hass.async_block_till_done()
+    assert zone(hass, entry)[0] == "off"
+
+
+@pytest.mark.parametrize("missing", [True, False])
+async def test_auto_off_leaves_a_zone_that_is_gone_or_playing(
+    hass: HomeAssistant, missing: bool
+) -> None:
+    entry = await setup(hass, LINK_OFF5)
+    await play(hass)
+    linker = _linker_of(hass, entry)
+    with patch.object(linker, "_call") as sent:
+        if missing:
+            streamer(hass, "paused")
+            hass.states.async_remove(zone_id(hass, entry))
+            assert linker._snapshot(linker._zone_state(linker.links[1])) == (
+                "unavailable",
+                None,
+            )
+        await linker._async_auto_off(linker.links[1])
+    sent.assert_not_called()
+
+
+async def test_power_on_failure_sends_nothing_more(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    entry = await setup(hass, LINK)
+    with patch.object(
+        entry.runtime_data, "async_send_command", AsyncMock(return_value=False)
+    ) as send:
+        await play(hass)
+    assert [c.args[0] for c in send.await_args_list] == ["power_on"]
+    assert "turn_on on" in caplog.text
+    assert zone(hass, entry)[0] == "off"
+
+
+@pytest.mark.parametrize(
+    ("zone_after", "expected"),
+    [
+        ("off", ["turn_on"]),  # the amp did not come on
+        ("on", ["turn_on", "turn_off"]),  # the stream stopped meanwhile: undo
+    ],
+)
+async def test_things_change_while_the_amp_powers_on(
+    hass: HomeAssistant, zone_after: str, expected: list[str]
+) -> None:
+    entry = await setup(hass, LINK)
+    linker = _linker_of(hass, entry)
+    link = linker.links[1]
+    linker._last_real[STREAMER] = "playing"
+    sent: list[str] = []
+
+    async def call_service(service: str, entity_id: str, **_: Any) -> bool:
+        sent.append(service)
+        state = hass.states.get(entity_id)
+        assert state is not None
+        hass.states.async_set(entity_id, zone_after, state.attributes)
+        linker._last_real[STREAMER] = "paused"
+        return True
+
+    with patch.object(linker, "_call", call_service):
+        await linker._async_follow_inner(link)
+    assert sent == expected
+
+
+async def test_our_own_follow_does_not_disarm_the_auto_off(
+    hass: HomeAssistant,
+) -> None:
+    """Stopped while the amp was still switching: auto-off must survive that."""
+    entry = await setup(hass, LINK_OFF5)
+    linker = _linker_of(hass, entry)
+    linker.async_start()
+    try:
+        linker._following.add(1)
+        linker._schedule_off(linker.links[1])
+        await call(hass, "turn_on", zone_id(hass, entry))
+        await call(hass, "select_source", zone_id(hass, entry), source="Streamer")
+        linker._following.clear()
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
+        await hass.async_block_till_done()
+        assert zone(hass, entry)[0] == "off"
+    finally:
+        linker.async_stop()
+
+
+async def test_picker_survives_a_broken_stored_input(hass: HomeAssistant) -> None:
+    broken = {"1": {"entity_id": STREAMER, "source": "x"}}
+    entry = await setup(hass, broken)
+    result = await open_page(hass, entry, "streamers")
+    assert result["type"] is FlowResultType.FORM
+
+
+async def test_auto_off_rearms_when_the_amp_appears_after_a_restart(
+    hass: HomeAssistant,
+) -> None:
+    entry = await setup(hass, LINK_OFF5)
+    zid = zone_id(hass, entry)
+    await call(hass, "turn_on", zid)
+    await call(hass, "select_source", zid, source="Streamer")
+    before = hass.states.get(zid)
+    assert before is not None
+    hass.states.async_set(zid, "unavailable")
+    await hass.async_block_till_done()
+    linker = await _fresh_linker(hass, entry)
+    try:
+        hass.states.async_set(zid, before.state, before.attributes)
+        await hass.async_block_till_done()
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
+        await hass.async_block_till_done()
+        assert zone(hass, entry)[0] == "off"
+    finally:
+        linker.async_stop()

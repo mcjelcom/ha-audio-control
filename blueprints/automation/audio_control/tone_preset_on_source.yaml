@@ -20,6 +20,7 @@ blueprint:
           filter:
             integration: audio_control
             domain: media_player
+            device_class: receiver
     trigger_source:
       name: Source
       description: >-
@@ -65,6 +66,8 @@ max: 5
 
 variables:
   watch_source: !input trigger_source
+  preset_bass: !input active_bass
+  preset_treble: !input active_treble
 
 trigger:
   - platform: state
@@ -72,21 +75,34 @@ trigger:
     attribute: source
 
 condition:
-  # Attribute triggers also fire on unrelated attribute updates (volume, mute),
-  # where from/to are equal. Ignore those.
+  # Attribute triggers also fire on unrelated updates (volume, mute), and the
+  # source attribute disappears while a zone is off. Act only when a zone that
+  # is on shows a different source than before; coming back from unavailable
+  # (a restart) is not a change.
   - condition: template
     value_template: >-
-      {{ trigger.from_state.attributes.source
-         != trigger.to_state.attributes.source }}
+      {{ trigger.to_state is not none and trigger.from_state is not none
+         and trigger.from_state.state not in ['unavailable', 'unknown']
+         and trigger.to_state.attributes.get('source') is not none
+         and trigger.from_state.attributes.get('source')
+             != trigger.to_state.attributes.get('source') }}
 
 action:
+  - variables:
+      active: "{{ trigger.to_state.attributes.source == watch_source }}"
+      # Leaving the watched source, or coming on with its preset still set. Any
+      # other change belongs to you or to another automation for this zone.
+      leaving: >-
+        {{ trigger.from_state.attributes.get('source') == watch_source
+           or (trigger.from_state.attributes.get('source') is none
+               and trigger.to_state.attributes.get('bass') == preset_bass
+               and trigger.to_state.attributes.get('treble') == preset_treble) }}
   - choose:
-      # Switched TO the watched source -> apply the active preset.
-      - conditions:
-          - condition: template
-            value_template: >-
-              {{ trigger.to_state.attributes.source == watch_source }}
+      # Now on the watched source -> apply the preset.
+      - conditions: "{{ active }}"
         sequence:
+          # Lets another preset for this zone restore first, so this one wins.
+          - delay: 1
           - service: audio_control.set_bass
             target:
               entity_id: !input zone
@@ -97,11 +113,8 @@ action:
               entity_id: !input zone
             data:
               level: !input active_treble
-      # Switched AWAY from it -> restore.
-      - conditions:
-          - condition: template
-            value_template: >-
-              {{ trigger.from_state.attributes.source == watch_source }}
+      # Now on another source -> restore.
+      - conditions: "{{ leaving }}"
         sequence:
           - service: audio_control.set_bass
             target:

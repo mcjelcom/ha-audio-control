@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_PORT
+from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
@@ -31,7 +32,6 @@ from .const import (
     CONF_LOGIN_USERNAME,
     CONF_NUM_SOURCES,
     CONF_NUM_ZONES,
-    CONF_SETUP_STREAMERS,
     CONF_SOURCE_NAMES,
     CONF_STREAMERS,
     CONF_ZONE_NAMES,
@@ -46,7 +46,9 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-CUSTOM_DEVICE_OPTION = ">> Custom Device (define via UI)"
+CUSTOM_DEVICE_OPTION = ">> Custom Device (define via UI)"  # stored/API value
+CUSTOM_DEVICE_LABEL = "My device isn't listed (set it up by hand)"
+DEMO_LABEL = "Demo (no hardware needed)"
 
 # Choices offered by the custom-device wizard. The options form labels fields
 # zone_1..zone_N / source_1..source_N from static translations (strings.json),
@@ -77,8 +79,61 @@ def _resolve_sources(profile: dict[str, Any]) -> tuple[int, dict[int, str]]:
     return 6, {}
 
 
+def _typed_port(text: str) -> str:
+    """The port for what the Connection field holds."""
+    text = text.strip()
+    return DEMO_PORT if text in (DEMO_LABEL, DEMO_PORT.title()) else text
+
+
+def _shown_port(port: str) -> str:
+    """The inverse: what the Connection field shows for a port."""
+    return DEMO_LABEL if port == DEMO_PORT else port
+
+
+def _port_selector(ports: list[str]) -> selector.SelectSelector:
+    """A dropdown of detected ports that also accepts a typed network address."""
+    options = [selector.SelectOptionDict(value=p, label=p) for p in ports]
+    # A list that accepts typed text shows an option's value, not its label.
+    options.append(selector.SelectOptionDict(value=DEMO_LABEL, label=DEMO_LABEL))
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=options,
+            custom_value=True,
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+_PASSWORD = selector.TextSelector(
+    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+)
+
+
+def _names_from_input(
+    user_input: dict[str, Any], kind: str, current: dict[int, str]
+) -> dict[int, str]:
+    """Names typed for `zone_N` / `source_N`; a cleared field keeps its old name."""
+    return {
+        i: str(user_input.get(f"{kind}_{i}") or "").strip() or name
+        for i, name in current.items()
+    }
+
+
+def _names_schema(kind: str, names: dict[int, str]) -> dict[Any, Any]:
+    return {vol.Optional(f"{kind}_{i}", default=name): str for i, name in names.items()}
+
+
+def _duplicate_input_errors(names: dict[int, str]) -> dict[str, str]:
+    """Inputs are selected by NAME, so two with one name pick the wrong one."""
+    return {
+        f"source_{i}": "input_name_not_unique"
+        for i in names
+        if not input_name_is_unique(i, names, len(names))
+    }
+
+
 def _is_network_url(port: str) -> bool:
-    """Check if port is a network URL (socket://, rfc2217://)."""
+    """Check if port is a network URL (rfc2217:// is recognised to refuse it)."""
     return port.startswith(("socket://", "rfc2217://"))
 
 
@@ -128,6 +183,10 @@ def _test_network_port(port: str) -> str | None:
     import socket
     import urllib.parse
 
+    if port.startswith("rfc2217://"):
+        # The async serial library needs a real socket, which pyserial's RFC 2217
+        # client does not offer: it would pass this test and never connect.
+        return "rfc2217:// isn't supported. Use socket://host:port"
     try:
         parsed = urllib.parse.urlparse(port)
         hostname = parsed.hostname
@@ -152,6 +211,8 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Initialize flow with storage for multi-step custom device wizard."""
         self._custom_data: dict[str, Any] = {}
         self._discovered_port: str | None = None
+        # Everything but the names, held while the names page is open.
+        self._new_entry: dict[str, Any] = {}
 
     async def async_step_usb(self, discovery_info: UsbServiceInfo) -> ConfigFlowResult:
         """Handle a USB-serial adapter discovered via the manifest usb matchers.
@@ -177,7 +238,7 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Step 1: Select device profile and serial port."""
         errors: dict[str, str] = {}
-        description_placeholders: dict[str, str] = {}
+        error_detail = ""
 
         # Load available profiles
         profiles = await self.hass.async_add_executor_job(
@@ -187,10 +248,13 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             profile_name = user_input[CONF_DEVICE_PROFILE]
-            port = user_input[CONF_PORT]
+            port = _typed_port(user_input[CONF_PORT])
 
             # Custom device -> go to multi-step wizard
             if profile_name == CUSTOM_DEVICE_OPTION:
+                # Say so now, not after four pages of questions.
+                await self.async_set_unique_id(f"ac_{port}", raise_on_progress=False)
+                self._abort_if_unique_id_configured()
                 self._custom_data["port"] = port
                 return await self.async_step_custom_basic()
 
@@ -202,10 +266,12 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 error_msg = await self.hass.async_add_executor_job(_test_port, port)
                 if error_msg:
                     errors["base"] = "cannot_connect"
-                    description_placeholders["error_detail"] = error_msg
+                    error_detail = error_msg
 
             if not errors and profile:
-                await self.async_set_unique_id(f"ac_{port}")
+                # raise_on_progress=False: a waiting USB discovery card for the same
+                # adapter must not block someone adding it by hand.
+                await self.async_set_unique_id(f"ac_{port}", raise_on_progress=False)
                 self._abort_if_unique_id_configured()
 
                 num_zones = profile.get("zones", 6)
@@ -224,48 +290,90 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if port == DEMO_PORT:
                     title += " (Demo)"
 
-                return self.async_create_entry(
-                    title=title,
-                    data={
+                self._new_entry = {
+                    "title": title,
+                    "data": {
                         "port": port,
                         CONF_DEVICE_PROFILE: profile_name,
                         CONF_BAUD_RATE: baud,
                         CONF_NUM_ZONES: num_zones,
                         CONF_NUM_SOURCES: num_sources,
                     },
-                    options={
-                        CONF_SOURCE_NAMES: source_names,
-                        CONF_ZONE_NAMES: zone_names,
-                    },
-                )
+                    CONF_SOURCE_NAMES: source_names,
+                    CONF_ZONE_NAMES: zone_names,
+                }
+                return await self.async_step_names()
 
         # Discover serial ports + allow network URLs
         available_ports = await self.hass.async_add_executor_job(_list_serial_ports)
-        # Suggest local ports + demo + network example
-        suggested_ports = available_ports + [DEMO_PORT]
-        # A USB-discovered port takes precedence as the default.
-        default_port = self._discovered_port or (
-            available_ports[0] if available_ports else DEMO_PORT
+        # After an error, show what was entered. Otherwise a USB-discovered port
+        # takes precedence as the default.
+        prev = user_input or {}
+        default_port = (
+            prev.get(CONF_PORT)
+            or self._discovered_port
+            or (available_ports[0] if available_ports else DEMO_LABEL)
         )
+        default_device = prev.get(CONF_DEVICE_PROFILE, profile_names[0])
 
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
                     vol.Required(
-                        CONF_DEVICE_PROFILE,
-                        default=profile_names[0]
-                        if len(profile_names) > 1
-                        else CUSTOM_DEVICE_OPTION,
-                    ): vol.In(profile_names),
-                    vol.Required(CONF_PORT, default=default_port): str,
+                        CONF_DEVICE_PROFILE, default=default_device
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                selector.SelectOptionDict(
+                                    value=name,
+                                    label=CUSTOM_DEVICE_LABEL
+                                    if name == CUSTOM_DEVICE_OPTION
+                                    else name,
+                                )
+                                for name in profile_names
+                            ],
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    vol.Required(CONF_PORT, default=default_port): _port_selector(
+                        sorted(
+                            {*available_ports, default_port} - {DEMO_PORT, DEMO_LABEL}
+                        )
+                    ),
                 }
             ),
             errors=errors,
-            description_placeholders={
-                **description_placeholders,
-                "suggested_ports": ", ".join(suggested_ports),
-            },
+            description_placeholders={"error_detail": error_detail},
+        )
+
+    async def async_step_names(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Last setup step: name the rooms and inputs (defaults are fine)."""
+        new = self._new_entry
+        zones: dict[int, str] = new[CONF_ZONE_NAMES]
+        sources: dict[int, str] = new[CONF_SOURCE_NAMES]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            zones = _names_from_input(user_input, "zone", zones)
+            sources = _names_from_input(user_input, "source", sources)
+            errors = _duplicate_input_errors(sources)
+            if not errors:
+                return self.async_create_entry(
+                    title=new["title"],
+                    data=new["data"],
+                    options={CONF_SOURCE_NAMES: sources, CONF_ZONE_NAMES: zones},
+                )
+        return self.async_show_form(
+            step_id="names",
+            data_schema=vol.Schema(
+                _names_schema("zone", zones)
+                # A CD player has one "input": nothing to tell apart.
+                | (_names_schema("source", sources) if len(sources) > 1 else {})
+            ),
+            errors=errors,
+            description_placeholders={"device": new["title"]},
         )
 
     # --- Custom Device Wizard: Step 1 - Basic Info --------------------------
@@ -298,21 +406,38 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Custom device: serial framing (prefix, suffix, terminator)."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._custom_data.update(user_input)
-            return await self.async_step_custom_commands()
+            # Without a terminator no reply ever ends, so nothing is ever read.
+            if not user_input["response_terminator"]:
+                errors["response_terminator"] = "terminator_required"
+            for key in ("command_suffix", "response_terminator"):
+                try:
+                    user_input[key].encode("ascii").decode("unicode_escape")
+                except UnicodeError:
+                    errors[key] = "invalid_escape"
+            if not errors:
+                self._custom_data.update(user_input)
+                return await self.async_step_custom_commands()
 
+        prev = user_input or {}
         return self.async_show_form(
             step_id="custom_serial",
+            errors=errors,
             data_schema=vol.Schema(
                 {
-                    vol.Required("command_prefix", default=""): str,
-                    vol.Required("command_suffix", default="\\r"): str,
-                    vol.Required("response_prefix", default=""): str,
-                    vol.Required("response_terminator", default="\\r"): str,
-                    vol.Required("command_delay_ms", default=100): vol.All(
-                        vol.Coerce(int), vol.Range(min=50, max=2000)
-                    ),
+                    vol.Required(key, default=prev.get(key, default)): str
+                    for key, default in (
+                        ("command_prefix", ""),
+                        ("command_suffix", "\\r"),
+                        ("response_prefix", ""),
+                        ("response_terminator", "\\r"),
+                    )
+                }
+                | {
+                    vol.Required(
+                        "command_delay_ms", default=prev.get("command_delay_ms", 100)
+                    ): vol.All(vol.Coerce(int), vol.Range(min=50, max=2000)),
                 }
             ),
         )
@@ -323,27 +448,49 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Custom device: command templates."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._custom_data["commands"] = user_input
-            return await self.async_step_custom_response()
+            # A cleared optional command means "my device has none".
+            commands = {k: v for k, v in user_input.items() if v.strip()}
+            for key, template in commands.items():
+                try:
+                    template.format(zone=1, source=1, volume=1)
+                except (LookupError, ValueError, TypeError, AttributeError):
+                    errors[key] = "invalid_template"
+            if not errors:
+                self._custom_data["commands"] = commands
+                return await self.async_step_custom_response()
 
+        prev = user_input or {}
         return self.async_show_form(
             step_id="custom_commands",
+            errors=errors,
             data_schema=vol.Schema(
                 {
-                    vol.Required("status", default="Z{zone:02d}STA"): str,
-                    vol.Required("power_on", default="Z{zone:02d}PON"): str,
-                    vol.Required("power_off", default="Z{zone:02d}POFF"): str,
-                    vol.Required(
-                        "volume_set", default="Z{zone:02d}VOL{volume:02d}"
-                    ): str,
-                    vol.Optional("volume_up", default="Z{zone:02d}VU"): str,
-                    vol.Optional("volume_down", default="Z{zone:02d}VD"): str,
-                    vol.Required("mute_on", default="Z{zone:02d}MUON"): str,
-                    vol.Required("mute_off", default="Z{zone:02d}MUOFF"): str,
-                    vol.Required(
-                        "source_set", default="Z{zone:02d}SRC{source:02d}"
-                    ): str,
+                    (
+                        vol.Required(key, default=prev.get(key, default))
+                        if required
+                        # Not a default: that would bring a cleared one back.
+                        else vol.Optional(
+                            key,
+                            description={
+                                "suggested_value": prev.get(key, "")
+                                if prev
+                                else default
+                            },
+                        )
+                    ): str
+                    for key, default, required in (
+                        ("status", "Z{zone:02d}STA", True),
+                        ("power_on", "Z{zone:02d}PON", True),
+                        ("power_off", "Z{zone:02d}POFF", True),
+                        ("volume_set", "Z{zone:02d}VOL{volume:02d}", True),
+                        ("volume_up", "Z{zone:02d}VU", False),
+                        ("volume_down", "Z{zone:02d}VD", False),
+                        ("mute_on", "Z{zone:02d}MUON", True),
+                        ("mute_off", "Z{zone:02d}MUOFF", True),
+                        ("source_set", "Z{zone:02d}SRC{source:02d}", True),
+                    )
                 }
             ),
         )
@@ -362,10 +509,15 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # entry raise re.error on every load -- and since reconfigure only
             # edits the port, the entry could never be repaired, only deleted.
             try:
-                re.compile(user_input["status_pattern"])
+                pattern = re.compile(user_input["status_pattern"])
             except re.error:
                 errors["status_pattern"] = "invalid_regex"
             else:
+                # The wizard only makes multi-zone devices: a reply that doesn't
+                # say which zone it is about can't be used.
+                if "zone" not in pattern.groupindex:
+                    errors["status_pattern"] = "zone_group_required"
+            if not errors:
                 self._custom_data["response"] = user_input
                 return await self._create_custom_entry()
 
@@ -418,9 +570,6 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if error_msg:
                 _LOGGER.warning("Serial port error: %s", error_msg)
                 # Continue anyway - user chose the port in step 1
-
-        await self.async_set_unique_id(f"ac_{port}")
-        self._abort_if_unique_id_configured()
 
         num_zones = d["zones"]
         num_sources = d["sources"]
@@ -490,9 +639,9 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         title = device_name + (" (Demo)" if port == DEMO_PORT else "")
 
-        return self.async_create_entry(
-            title=title,
-            data={
+        self._new_entry = {
+            "title": title,
+            "data": {
                 "port": port,
                 CONF_DEVICE_PROFILE: "__custom__",
                 CONF_BAUD_RATE: baud,
@@ -500,13 +649,26 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 CONF_NUM_SOURCES: num_sources,
                 "custom_profile": custom_profile,
             },
-            options={
-                CONF_SOURCE_NAMES: source_names,
-                CONF_ZONE_NAMES: zone_names,
-            },
-        )
+            CONF_SOURCE_NAMES: source_names,
+            CONF_ZONE_NAMES: zone_names,
+        }
+        return await self.async_step_names()
 
-    # --- Reconfigure Flow ---------------------------------------------------
+    @callback
+    def _async_save_and_reload(
+        self, entry: config_entries.ConfigEntry, reason: str, **changes: Any
+    ) -> ConfigFlowResult:
+        """Update the entry and reload it exactly once.
+
+        async_update_reload_and_abort reloads even when our update listener
+        already does, so the serial port was opened, closed and opened again.
+        """
+        # Read first: the listener's reload starts right away and unregisters it.
+        reloads_itself = bool(entry.update_listeners)
+        changed = self.hass.config_entries.async_update_entry(entry, **changes)
+        if not (changed and reloads_itself):
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason=reason)
 
     # --- Reauthentication ---------------------------------------------------
 
@@ -521,10 +683,9 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         confirm step reads options directly.
 
         Only the JSON engine authenticates (RTI AD-810 ships admin/admin), so this
-        is reached when a device rejects the stored credentials or stays silent to
-        the login. Before this existed, AuthenticationError became
-        ConfigEntryNotReady and HA retried the same wrong password with backoff
-        indefinitely, with nothing prompting the user to correct it.
+        is reached when a device rejects the stored credentials. Before this
+        existed, AuthenticationError became ConfigEntryNotReady and HA retried the
+        same wrong password indefinitely, without asking anyone to correct it.
         """
         return await self.async_step_reauth_confirm()
 
@@ -552,7 +713,9 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     options[CONF_LOGIN_USERNAME] = username
                 if password:
                     options[CONF_LOGIN_PASSWORD] = password
-                return self.async_update_reload_and_abort(reauth_entry, options=options)
+                return self._async_save_and_reload(
+                    reauth_entry, "reauth_successful", options=options
+                )
 
         return self.async_show_form(
             step_id="reauth_confirm",
@@ -563,26 +726,30 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         default=reauth_entry.options.get(CONF_LOGIN_USERNAME, ""),
                     ): str,
                     # Never pre-filled, so the stored secret is not echoed back.
-                    vol.Optional(CONF_LOGIN_PASSWORD): str,
+                    vol.Optional(CONF_LOGIN_PASSWORD): _PASSWORD,
                 }
             ),
             errors=errors,
             description_placeholders={"device": reauth_entry.title},
         )
 
+    # --- Reconfigure Flow ---------------------------------------------------
+
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Handle reconfiguration (change serial port without re-adding)."""
         errors: dict[str, str] = {}
+        error_detail = ""
 
         if user_input is not None:
-            new_port = user_input[CONF_PORT]
+            new_port = _typed_port(user_input[CONF_PORT])
 
             if new_port != DEMO_PORT:
                 error_msg = await self.hass.async_add_executor_job(_test_port, new_port)
                 if error_msg:
                     errors["base"] = "cannot_connect"
+                    error_detail = error_msg
 
             if not errors:
                 # The unique_id IS the port (f"ac_{port}") and is the only
@@ -594,34 +761,35 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 reconfigure_entry = self._get_reconfigure_entry()
                 new_unique_id = f"ac_{new_port}"
                 if new_unique_id != reconfigure_entry.unique_id:
-                    await self.async_set_unique_id(new_unique_id)
+                    await self.async_set_unique_id(
+                        new_unique_id, raise_on_progress=False
+                    )
                     self._abort_if_unique_id_configured()
-                return self.async_update_reload_and_abort(
+                return self._async_save_and_reload(
                     reconfigure_entry,
-                    data_updates={"port": new_port},
+                    "reconfigure_successful",
+                    data={**reconfigure_entry.data, "port": new_port},
                     unique_id=new_unique_id,
                 )
 
-        # Discover available serial ports. These are offered as a hint rather
-        # than as a closed vol.In() set: the port field also accepts
-        # socket://host:port and rfc2217://host:port, which discovery cannot
-        # enumerate. vol.In() rejected those outright -- including an existing
-        # network entry's OWN current value, so the pre-filled form could not be
-        # submitted even unchanged. This now matches async_step_user, which has
-        # always used free text plus a suggested_ports placeholder.
+        # The dropdown also accepts typed text: discovery cannot list network
+        # addresses (socket://host:port).
         available_ports = await self.hass.async_add_executor_job(_list_serial_ports)
-        suggested_ports = available_ports + [DEMO_PORT]
-        current_port = self._get_reconfigure_entry().data.get("port", DEMO_PORT)
+        current_port = _shown_port(
+            (user_input or self._get_reconfigure_entry().data).get(CONF_PORT, DEMO_PORT)
+        )
 
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_PORT, default=current_port): str,
+                    vol.Required(CONF_PORT, default=current_port): _port_selector(
+                        sorted({*available_ports, current_port} - {DEMO_LABEL})
+                    ),
                 }
             ),
             errors=errors,
-            description_placeholders={"suggested_ports": ", ".join(suggested_ports)},
+            description_placeholders={"error_detail": error_detail},
         )
 
     # --- Options Flow -------------------------------------------------------
@@ -639,207 +807,237 @@ class AudioControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class AudioControlOptionsFlow(config_entries.OptionsFlow):
-    """Options flow for renaming zones and sources."""
+    """The Configure button: a menu with one short page per task."""
 
     # No __init__: assigning self.config_entry is deprecated (HA reports it and
     # it becomes a hard error in 2025.12). The base class already provides it.
 
+    _zone: int = 1  # the room whose streamer is being edited
+
+    def _names(self, option: str, count: str, default: str) -> dict[int, str]:
+        """Stored names for every zone/input, with "Zone N"-style fallbacks."""
+        stored = self.config_entry.options.get(option) or {}
+        names = {int(k): str(v) for k, v in stored.items() if v}
+        total = int(self.config_entry.data.get(count, 6))
+        return {i: names.get(i, f"{default} {i}") for i in range(1, total + 1)}
+
+    def _zone_names(self) -> dict[int, str]:
+        return self._names(CONF_ZONE_NAMES, CONF_NUM_ZONES, "Zone")
+
+    def _source_names(self) -> dict[int, str]:
+        return self._names(CONF_SOURCE_NAMES, CONF_NUM_SOURCES, "Source")
+
+    def _save(self, **changes: Any) -> ConfigFlowResult:
+        """Store changes on top of the existing options.
+
+        async_create_entry REPLACES the options dict, so a page must never write
+        only its own keys: that once dropped the saved device password.
+        """
+        return self.async_create_entry(
+            title="", data={**self.config_entry.options, **changes}
+        )
+
     async def async_step_init(
+        self,
+        user_input: dict[str, Any] | None = None,  # noqa: ARG002 - HA's signature
+    ) -> ConfigFlowResult:
+        """Show the menu."""
+        menu = ["zones", "streamers"]
+        if len(self._source_names()) > 1:
+            menu.insert(1, "inputs")
+        # Only profiles with a json.login block (RTI ships admin/admin).
+        if await self._async_profile_requires_login():
+            menu.append("login")
+        return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_zones(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Manage options."""
+        """Rename the rooms."""
+        names = self._zone_names()
+        if user_input is not None:
+            return self._save(
+                **{CONF_ZONE_NAMES: _names_from_input(user_input, "zone", names)}
+            )
+        return self.async_show_form(
+            step_id="zones", data_schema=vol.Schema(_names_schema("zone", names))
+        )
+
+    async def async_step_inputs(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Rename the inputs."""
+        names = self._source_names()
         errors: dict[str, str] = {}
         if user_input is not None:
-            num_sources = self.config_entry.data.get(CONF_NUM_SOURCES, 6)
-            num_zones = self.config_entry.data.get(CONF_NUM_ZONES, 6)
-
-            source_names = {
-                i: user_input.get(f"source_{i}", f"Source {i}")
-                for i in range(1, num_sources + 1)
-            }
-            zone_names = {
-                i: user_input.get(f"zone_{i}", f"Zone {i}")
-                for i in range(1, num_zones + 1)
-            }
-
-            # Seed from the existing options: async_create_entry REPLACES the
-            # options dict rather than merging into it. Building a fresh dict
-            # here silently dropped every key the form does not render -- most
-            # damagingly the saved password, since its field is intentionally
-            # blank-by-default so the UI never echoes a stored secret. Renaming
-            # a zone therefore reverted the credential to the profile's vendor
-            # default and the device rejected the next login.
-            options: dict[str, Any] = dict(self.config_entry.options)
-            options[CONF_SOURCE_NAMES] = source_names
-            options[CONF_ZONE_NAMES] = zone_names
-            # A blank credential field means "leave the stored value alone", not
-            # "set an empty password", so only overwrite on a non-empty entry.
-            for key in (CONF_LOGIN_USERNAME, CONF_LOGIN_PASSWORD):
-                value = user_input.get(key, "").strip()
-                if value:
-                    options[key] = value
-            # A linked input renamed to a name another input has would make the
-            # link select the wrong one (inputs are picked by name).
-            stored = options.get(CONF_STREAMERS)
-            for link in stored.values() if isinstance(stored, dict) else ():
-                try:
-                    number = int(link.get("source", 0) or 0)
-                except (AttributeError, TypeError, ValueError):
-                    continue  # malformed; the runtime ignores it too
-                if number and not input_name_is_unique(
-                    number, source_names, num_sources
-                ):
-                    errors[f"source_{number}"] = "input_name_not_unique"
+            names = _names_from_input(user_input, "source", names)
+            errors = _duplicate_input_errors(names)
             if not errors:
-                if user_input.get(CONF_SETUP_STREAMERS):
-                    self._pending = options
-                    return await self.async_step_streamers()
-                return self.async_create_entry(title="", data=options)
-
-        num_sources = self.config_entry.data.get(CONF_NUM_SOURCES, 6)
-        num_zones = self.config_entry.data.get(CONF_NUM_ZONES, 6)
-        current_sources = self.config_entry.options.get(CONF_SOURCE_NAMES, {})
-        current_zones = self.config_entry.options.get(CONF_ZONE_NAMES, {})
-        current_sources = {int(k): v for k, v in current_sources.items()}
-        current_zones = {int(k): v for k, v in current_zones.items()}
-        if errors and user_input is not None:  # re-show what was typed
-            for key, value in user_input.items():
-                if key.startswith("source_") and key[7:].isdigit():
-                    current_sources[int(key[7:])] = value
-                elif key.startswith("zone_") and key[5:].isdigit():
-                    current_zones[int(key[5:])] = value
-
-        schema_dict: dict[Any, Any] = {}
-        for i in range(1, num_zones + 1):
-            schema_dict[
-                vol.Optional(f"zone_{i}", default=current_zones.get(i, f"Zone {i}"))
-            ] = str
-        for i in range(1, num_sources + 1):
-            schema_dict[
-                vol.Optional(
-                    f"source_{i}", default=current_sources.get(i, f"Source {i}")
-                )
-            ] = str
-
-        # Credential override, shown only for profiles with a json.login block
-        # (they ship vendor defaults such as RTI's admin/admin).
-        if await self._async_profile_requires_login():
-            schema_dict[
-                vol.Optional(
-                    CONF_LOGIN_USERNAME,
-                    default=self.config_entry.options.get(CONF_LOGIN_USERNAME, ""),
-                )
-            ] = str
-            schema_dict[vol.Optional(CONF_LOGIN_PASSWORD, default="")] = str
-
-        # Unticked (the default), the form saves exactly as before.
-        ticked = bool(errors and user_input and user_input.get(CONF_SETUP_STREAMERS))
-        schema_dict[vol.Optional(CONF_SETUP_STREAMERS, default=ticked)] = bool
-
+                return self._save(**{CONF_SOURCE_NAMES: names})
         return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(schema_dict),
+            step_id="inputs",
+            data_schema=vol.Schema(_names_schema("source", names)),
             errors=errors,
         )
+
+    async def async_step_login(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the device's username and password."""
+        if user_input is not None:
+            # Blank means "leave the stored value alone", not "empty password":
+            # the form never shows the stored secret.
+            return self._save(
+                **{
+                    key: value
+                    for key in (CONF_LOGIN_USERNAME, CONF_LOGIN_PASSWORD)
+                    if (value := str(user_input.get(key) or "").strip())
+                }
+            )
+        return self.async_show_form(
+            step_id="login",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        CONF_LOGIN_USERNAME,
+                        default=self.config_entry.options.get(CONF_LOGIN_USERNAME, ""),
+                    ): str,
+                    vol.Optional(CONF_LOGIN_PASSWORD): _PASSWORD,
+                }
+            ),
+        )
+
+    # --- Linked streamers: pick a room, then edit that one room --------------
+
+    def _links(self) -> dict[str, dict[str, Any]]:
+        """Stored links, ignoring malformed ones (the runtime does too)."""
+        stored = self.config_entry.options.get(CONF_STREAMERS)
+        if not isinstance(stored, dict):
+            return {}
+        return {str(k): dict(v) for k, v in stored.items() if isinstance(v, dict)}
+
+    def _link_label(self, zone: int, name: str) -> str:
+        """What the room picker shows, for example "Kitchen: Chromecast (Streamer)"."""
+        link = self._links().get(str(zone))
+        if not link or not link.get("entity_id"):
+            return f"{name}: no streamer"
+        entity_id = str(link["entity_id"])
+        state = self.hass.states.get(entity_id)
+        streamer = state.name if state else entity_id
+        try:
+            source = self._source_names().get(int(link.get("source") or 0))
+        except (TypeError, ValueError):
+            source = None
+        return f"{name}: {streamer} ({source})" if source else f"{name}: {streamer}"
 
     async def async_step_streamers(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Link a streamer (any media player) to each zone and the input it feeds."""
-        options: dict[str, Any] = getattr(self, "_pending", None) or dict(
-            self.config_entry.options
-        )
-        num_zones = self.config_entry.data.get(CONF_NUM_ZONES, 6)
-        num_sources = self.config_entry.data.get(CONF_NUM_SOURCES, 6)
-        names = {int(k): v for k, v in (options.get(CONF_SOURCE_NAMES) or {}).items()}
-        current: dict[str, Any] = options.get(CONF_STREAMERS) or {}
-        errors: dict[str, str] = {}
-
+        """Pick the room to link."""
+        names = self._zone_names()
         if user_input is not None:
-            registry = er.async_get(self.hass)
-            links: dict[str, dict[str, Any]] = {}
-            for zone in range(1, num_zones + 1):
-                entity_id = user_input.get(f"streamer_{zone}")
-                if not entity_id:
-                    continue
-                entry = registry.async_get(entity_id)
-                if entry is not None and entry.platform == DOMAIN:
-                    # A zone fed by a zone would switch itself in a loop.
-                    errors[f"streamer_{zone}"] = "streamer_is_zone"
-                    continue
-                source = user_input.get(f"streamer_{zone}_input")
-                if not source:
-                    errors[f"streamer_{zone}_input"] = "input_required"
-                    continue
-                if not input_name_is_unique(int(source), names, num_sources):
-                    # Inputs are selected by name; a shared name can pick the
-                    # wrong input. Rename it on the first page.
-                    errors[f"streamer_{zone}_input"] = "input_name_not_unique"
-                    continue
-                links[str(zone)] = {
+            self._zone = int(user_input["zone"])
+            return await self.async_step_streamer()
+        if len(names) == 1:
+            return await self.async_step_streamer()
+        return self.async_show_form(
+            step_id="streamers",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("zone", default=str(self._zone)): (
+                        selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=[
+                                    selector.SelectOptionDict(
+                                        value=str(i), label=self._link_label(i, name)
+                                    )
+                                    for i, name in names.items()
+                                ],
+                                mode=selector.SelectSelectorMode.LIST,
+                            )
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_streamer(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Link a streamer (any media player) to the chosen room, or unlink it."""
+        inputs = self._source_names()
+        links = self._links()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            entity_id = user_input.get("streamer")
+            source = user_input.get("streamer_input")
+            entry = er.async_get(self.hass).async_get(entity_id) if entity_id else None
+            if not entity_id:
+                links.pop(str(self._zone), None)
+            elif entry is not None and entry.platform == DOMAIN:
+                # A zone fed by a zone would switch itself in a loop.
+                errors["streamer"] = "streamer_is_zone"
+            elif not source:
+                errors["streamer_input"] = "input_required"
+            elif not input_name_is_unique(int(source), inputs, len(inputs)):
+                errors["streamer_input"] = "input_name_not_unique"
+            else:
+                links[str(self._zone)] = {
                     "entity_id": entity_id,
                     "source": int(source),
-                    "auto_off_minutes": int(
-                        user_input.get(f"streamer_{zone}_off") or 0
-                    ),
+                    "auto_off_minutes": int(user_input.get("auto_off") or 0),
                 }
             if not errors:
-                options[CONF_STREAMERS] = links
-                return self.async_create_entry(title="", data=options)
+                return self._save(**{CONF_STREAMERS: links})
+            shown = user_input  # re-show what was typed, not what is stored
+        else:
+            link = links.get(str(self._zone), {})
+            shown = {
+                "streamer": link.get("entity_id"),
+                "streamer_input": str(link["source"]) if link.get("source") else None,
+                "auto_off": link.get("auto_off_minutes") or 0,
+            }
 
-        inputs = [
-            selector.SelectOptionDict(value=str(i), label=names.get(i, f"Source {i}"))
-            for i in range(1, num_sources + 1)
-        ]
-        schema_dict: dict[Any, Any] = {}
-        for zone in range(1, num_zones + 1):
-            if user_input is not None:
-                # Re-show what was typed, not what is stored, after an error.
-                link = {
-                    "entity_id": user_input.get(f"streamer_{zone}"),
-                    "source": user_input.get(f"streamer_{zone}_input"),
-                    "auto_off_minutes": user_input.get(f"streamer_{zone}_off") or 0,
-                }
-            else:
-                link = current.get(str(zone)) or {}
-            schema_dict[
-                vol.Optional(
-                    f"streamer_{zone}",
-                    description={"suggested_value": link.get("entity_id")},
-                )
-            ] = selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="media_player")
-            )
-            schema_dict[
-                vol.Optional(
-                    f"streamer_{zone}_input",
-                    description={
-                        "suggested_value": str(link["source"])
-                        if link.get("source")
-                        else None
-                    },
-                )
-            ] = selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=inputs, mode=selector.SelectSelectorMode.DROPDOWN
-                )
-            )
-            schema_dict[
-                vol.Optional(
-                    f"streamer_{zone}_off",
-                    default=int(link.get("auto_off_minutes") or 0),
-                )
-            ] = selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=0,
-                    max=240,
-                    step=1,
-                    unit_of_measurement="min",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            )
+        def suggest(key: str) -> dict[str, Any]:
+            return {"suggested_value": shown.get(key)}
+
         return self.async_show_form(
-            step_id="streamers", data_schema=vol.Schema(schema_dict), errors=errors
+            step_id="streamer",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        "streamer", description=suggest("streamer")
+                    ): selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="media_player")
+                    ),
+                    vol.Optional(
+                        "streamer_input", description=suggest("streamer_input")
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                selector.SelectOptionDict(value=str(i), label=name)
+                                for i, name in inputs.items()
+                            ],
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    vol.Optional(
+                        "auto_off", description=suggest("auto_off")
+                    ): selector.NumberSelector(
+                        selector.NumberSelectorConfig(
+                            min=0,
+                            max=240,
+                            step=1,
+                            unit_of_measurement="min",
+                            mode=selector.NumberSelectorMode.BOX,
+                        )
+                    ),
+                }
+            ),
+            errors=errors,
+            description_placeholders={
+                "zone": self._zone_names().get(self._zone, f"Zone {self._zone}")
+            },
         )
 
     async def _async_profile_requires_login(self) -> bool:

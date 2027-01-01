@@ -11,6 +11,7 @@
 # PLR0917) and failed CI on a commit that was green locally.
 pytest>=7.0
 pytest-asyncio>=0.21
+pytest-cov>=5.0
 # Home Assistant and its official test harness (same version number), PINNED to
 # the HA the devices run; bump both with the deploy repo's HA base image. Unpinned
 # it once resolved to HA 2024.12.5 while devices ran 2026.x, hiding an import break.

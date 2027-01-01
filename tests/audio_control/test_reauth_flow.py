@@ -95,7 +95,8 @@ async def test_login_timeout_raises() -> None:
 
     conn._writer = Writer()  # type: ignore[assignment]
     # Nothing is ever enqueued, so the login wait times out.
-    with pytest.raises(AuthenticationError):
+    # Silence is retried; only a refusal asks for a new password.
+    with pytest.raises(ConnectionError):
         await conn._async_login()
 
 
@@ -120,7 +121,8 @@ async def test_login_timeout_leaves_engine_unauthenticated() -> None:
             return None
 
     conn._writer = Writer()  # type: ignore[assignment]
-    with pytest.raises(AuthenticationError):
+    # Silence is retried; only a refusal asks for a new password.
+    with pytest.raises(ConnectionError):
         await conn._async_login()
     assert engine.logged_in is False
 

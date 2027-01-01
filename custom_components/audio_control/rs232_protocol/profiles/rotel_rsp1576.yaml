@@ -32,20 +32,26 @@ commands:
   source_set:  "source_{source_name}"
 
 response:
-  status_pattern: "(?P<key>\\w+)=(?P<value>.+)"
+  status_pattern: "^(?P<field>power|volume|mute|source)=(?P<value>.+)$"
   error_response: "error"
 
   mapping:
     power:
       field: "value"
+      when: "power"
       type: "string_bool"
       on_value: "on"
     volume:
       field: "value"
+      when: "volume"
       type: "int"
-    source:
+    mute:
       field: "value"
-      type: "string"
+      when: "mute"
+      type: "string_bool"
+      on_value: "on"
+    # No source mapping: this profile has no list of the unit's input names, so
+    # a reported name cannot be matched to an input number.
 
 volume:
   min: 0

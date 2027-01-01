@@ -29,7 +29,14 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
-    manager: SerialManager = entry.runtime_data
+    manager: SerialManager | None = getattr(entry, "runtime_data", None)
+    if manager is None:
+        # Setup failed: exactly when someone needs this download.
+        return {
+            "config_entry": async_redact_data(dict(entry.data), TO_REDACT),
+            "options": async_redact_data(dict(entry.options), TO_REDACT),
+            "connection": {"connected": False, "state": str(entry.state)},
+        }
 
     zone_states = {}
     for zone_num, state in manager.zones.items():

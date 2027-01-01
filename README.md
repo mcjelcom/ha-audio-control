@@ -87,6 +87,7 @@ on a HACS install.
 
 | Version | Highlights |
 |---|---|
+| 2.2.0 | **Simpler setup and settings**: pick the port from a list, name rooms and inputs while adding the amplifier, and change one thing at a time from a menu. **Connection** now shows *Disconnected* when the amplifier stops answering. State fixes for NAD, Yamaha, Marantz, Rotel, Oppo and Monoprice 31028; RTI logs in again after a dropped connection; a failed command now says so; the dashboard shows every amplifier |
 | 2.1.1 | **Fixes 2.1.0 not loading** on Home Assistant 2026.12 and later, and on 2024.12 to 2025.4. Bass and treble work again on 2025.8 to 2025.12. The minimum version is now stated correctly: 2024.12 |
 | 2.1.0 | **Linked streamers**: tie a Chromecast, AirPlay or any media player to a zone's input. The zone turns on with that input when it plays (optional auto-off), and a combined "*Zone* player" gives Music Assistant and voice assistants one speaker per room |
 | 2.0.14 | The six automation **blueprints** ship with each release (one copy for HACS docs, the balena template and the deploy) — no code changes |

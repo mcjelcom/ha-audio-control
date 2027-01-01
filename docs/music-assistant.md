@@ -130,8 +130,8 @@ To pick a streamer from inside the Spotify app:
 
 ## Step 6: Link each streamer to its zone
 
-In Audio Control's **Configure** form, link each streamer to the zone and input it's
-wired to. See [Link a streamer to a zone](configuration.md#link-a-streamer-to-a-zone).
+In Audio Control, click **Configure → Linked streamers** and link each streamer to the
+room and input it's wired to. See [Link a streamer to a zone](configuration.md#link-a-streamer-to-a-zone).
 
 The zone then turns on and picks the streamer's input when the music starts. Each
 linked zone also gets a combined player, such as **Kitchen player**, that Music

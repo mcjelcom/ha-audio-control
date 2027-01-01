@@ -308,9 +308,7 @@ class AudioControlLinkedPlayer(AudioControlEntity, MediaPlayerEntity):
         if self._zone_entity.state != MediaPlayerState.ON and self._zone_can(
             MediaPlayerEntityFeature.TURN_ON
         ):
-            await self._zone_entity.async_turn_on()
-            if self._zone_entity.state != MediaPlayerState.ON:
-                return  # power-on failed and rolled back; don't send the input
+            await self._zone_entity.async_turn_on()  # raises if it failed
         if (
             self._zone_can(MediaPlayerEntityFeature.SELECT_SOURCE)
             and self._zone_entity.source != self._source_name

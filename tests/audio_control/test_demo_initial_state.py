@@ -30,6 +30,8 @@ from rs232_protocol.profile_loader import load_builtin_profiles
 
 from custom_components.audio_control.const import DOMAIN
 
+from .flows import finish_names
+
 # Profiles whose raw 0 does NOT mean silence, i.e. every scale that is inverted
 # or has a negative floor.
 NON_ZERO_FLOOR_PROFILES = [
@@ -56,7 +58,7 @@ async def add_demo(hass: HomeAssistant, profile_name: str) -> Any:
         result["flow_id"],
         user_input={"device_profile": profile_name, CONF_PORT: "demo"},
     )
-    await hass.async_block_till_done()
+    result = await finish_names(hass, result)
     assert result["type"].value == "create_entry", result
     assert result["result"].state is ConfigEntryState.LOADED
     return result["result"]
